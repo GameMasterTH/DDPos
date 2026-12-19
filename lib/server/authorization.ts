@@ -14,6 +14,8 @@ export type Permission =
   | "products:manage"
   | "inventory:adjust"
   | "dashboard:view"
+  | "reports:view"
+  | "reports:export"
   | "settings:manage"
   | "users:manage";
 
@@ -30,6 +32,8 @@ const ROLE_PERMISSIONS: Record<UserRole, ReadonlySet<Permission>> = {
     "products:manage",
     "inventory:adjust",
     "dashboard:view",
+    "reports:view",
+    "reports:export",
     "settings:manage",
     "users:manage",
   ]),

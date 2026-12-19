@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  BarChart3,
   Clock,
   LayoutDashboard,
   LogOut,
@@ -54,6 +55,12 @@ export default function Sidebar({ user }: SidebarProps) {
       href: "/transactions",
       icon: Receipt,
       roles: ["MANAGER", "CASHIER"] as const,
+    },
+    {
+      name: "Reports",
+      href: "/reports",
+      icon: BarChart3,
+      roles: ["MANAGER"] as const,
     },
     {
       name: "Settings",
