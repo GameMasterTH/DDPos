@@ -36,6 +36,9 @@ describe("Atomic POS Checkout & Immutable Receipt integration", () => {
         "CashMovement",
         "Shift",
         "Session",
+        "StockReceiptItem",
+        "StockReceipt",
+        "Supplier",
         "Product",
         "StoreSettings",
         "User"

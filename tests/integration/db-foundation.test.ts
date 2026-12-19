@@ -32,6 +32,9 @@ describe("PostgreSQL schema, constraints, and persistence", () => {
         "CashMovement",
         "Shift",
         "Session",
+        "StockReceiptItem",
+        "StockReceipt",
+        "Supplier",
         "Product",
         "StoreSettings",
         "User"

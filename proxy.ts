@@ -5,6 +5,7 @@ import { SESSION_COOKIE_NAME } from "@/lib/server/session";
 const PROTECTED_PREFIXES = [
   "/dashboard",
   "/products",
+  "/receiving",
   "/pos",
   "/shifts",
   "/transactions",

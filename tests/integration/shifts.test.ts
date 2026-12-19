@@ -44,6 +44,9 @@ describe("Cashier Shifts & Cash Drawer integration", () => {
         "CashMovement",
         "Shift",
         "Session",
+        "StockReceiptItem",
+        "StockReceipt",
+        "Supplier",
         "Product",
         "StoreSettings",
         "User"

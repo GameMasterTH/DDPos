@@ -42,6 +42,9 @@ describe("Sales Reports & CSV Export integration", () => {
         "InventoryMovement",
         "Sale",
         "Session",
+        "StockReceiptItem",
+        "StockReceipt",
+        "Supplier",
         "Product",
         "StoreSettings",
         "User"

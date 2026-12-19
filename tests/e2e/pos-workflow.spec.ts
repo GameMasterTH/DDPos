@@ -21,6 +21,9 @@ test.beforeEach(async () => {
         "CashMovement",
         "Shift",
         "Session",
+        "StockReceiptItem",
+        "StockReceipt",
+        "Supplier",
         "Product",
         "StoreSettings",
         "User"

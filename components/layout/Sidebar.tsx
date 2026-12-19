@@ -11,6 +11,7 @@ import {
   ShoppingCart,
   Receipt,
   Settings,
+  Truck,
 } from "lucide-react";
 import { logoutAction } from "@/modules/users/actions";
 
@@ -36,6 +37,12 @@ export default function Sidebar({ user }: SidebarProps) {
       name: "Products",
       href: "/products",
       icon: Package,
+      roles: ["MANAGER"] as const,
+    },
+    {
+      name: "Receiving",
+      href: "/receiving",
+      icon: Truck,
       roles: ["MANAGER"] as const,
     },
     {

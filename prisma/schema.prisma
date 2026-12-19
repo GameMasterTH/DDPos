@@ -31,6 +31,12 @@ enum CashMovementType {
   CASH_OUT
 }
 
+enum StockReceiptStatus {
+  DRAFT
+  RECEIVED
+  CANCELLED
+}
+
 model User {
   id           String   @id @default(cuid())
   username     String   @unique
@@ -45,9 +51,11 @@ model User {
   voidedSales        Sale[]              @relation("SaleVoidedBy")
   inventoryMovements InventoryMovement[]
   auditLogs          AuditLog[]
-  cashierShifts      Shift[]             @relation("ShiftCashier")
-  closedShifts       Shift[]             @relation("ShiftClosedBy")
-  cashMovements      CashMovement[]
+  cashierShifts        Shift[]        @relation("ShiftCashier")
+  closedShifts         Shift[]        @relation("ShiftClosedBy")
+  cashMovements        CashMovement[]
+  createdStockReceipts StockReceipt[] @relation("StockReceiptCreatedBy")
+  postedStockReceipts  StockReceipt[] @relation("StockReceiptPostedBy")
 }
 
 model Session {
@@ -76,6 +84,7 @@ model Product {
 
   inventoryMovements InventoryMovement[]
   saleItems          SaleItem[]
+  stockReceiptItems  StockReceiptItem[]
 
   @@index([active, name])
   @@index([category])
@@ -220,4 +229,56 @@ model AuditLog {
 
   @@index([createdAt])
   @@index([entityType, entityId])
+}
+
+model Supplier {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  contactName String   @default("")
+  phone       String   @default("")
+  note        String   @default("")
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  stockReceipts StockReceipt[]
+}
+
+model StockReceipt {
+  id                   String             @id @default(cuid())
+  receiptNo            String             @unique
+  requestId            String             @unique
+  supplierId           String?
+  supplier             Supplier?          @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  supplierNameSnapshot String             @default("")
+  status               StockReceiptStatus @default(DRAFT)
+  note                 String             @default("")
+  createdById          String
+  createdBy            User               @relation("StockReceiptCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  postedById           String?
+  postedBy             User?              @relation("StockReceiptPostedBy", fields: [postedById], references: [id], onDelete: Restrict)
+  postedAt             DateTime?
+  cancelledAt          DateTime?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+
+  items StockReceiptItem[]
+
+  @@index([status, createdAt])
+  @@index([supplierId])
+}
+
+model StockReceiptItem {
+  id             String       @id @default(cuid())
+  stockReceiptId String
+  stockReceipt   StockReceipt @relation(fields: [stockReceiptId], references: [id], onDelete: Cascade)
+  productId      String
+  product        Product      @relation(fields: [productId], references: [id], onDelete: Restrict)
+  skuSnapshot    String
+  nameSnapshot   String
+  qty            Int
+  unitCostMinor  Int?
+
+  @@index([stockReceiptId])
+  @@index([productId])
 }
