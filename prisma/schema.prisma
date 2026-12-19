@@ -1,0 +1,164 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  MANAGER
+  CASHIER
+}
+
+enum SaleStatus {
+  COMPLETED
+  VOIDED
+}
+
+enum PaymentMethod {
+  CASH
+}
+
+model User {
+  id           String   @id @default(cuid())
+  username     String   @unique
+  passwordHash String
+  role         UserRole
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  sessions           Session[]
+  cashierSales       Sale[]              @relation("SaleCashier")
+  voidedSales        Sale[]              @relation("SaleVoidedBy")
+  inventoryMovements InventoryMovement[]
+  auditLogs          AuditLog[]
+}
+
+model Session {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime  @default(now())
+  revokedAt DateTime?
+
+  @@index([userId, expiresAt])
+  @@index([expiresAt])
+}
+
+model Product {
+  id         String   @id @default(cuid())
+  sku        String   @unique
+  name       String
+  category   String
+  priceMinor Int
+  stockQty   Int      @default(0)
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  inventoryMovements InventoryMovement[]
+  saleItems          SaleItem[]
+
+  @@index([active, name])
+  @@index([category])
+}
+
+model InventoryMovement {
+  id        String   @id @default(cuid())
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  delta     Int
+  reason    String
+  saleId    String?
+  sale      Sale?    @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  actorId   String
+  actor     User     @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now())
+
+  @@index([productId, createdAt])
+  @@index([saleId])
+}
+
+model Sale {
+  id                  String     @id @default(cuid())
+  invoiceNo           String     @unique
+  requestId           String     @unique
+  requestFingerprint  String
+  cashierId           String
+  cashier             User       @relation("SaleCashier", fields: [cashierId], references: [id], onDelete: Restrict)
+  cashierNameSnapshot String
+  storeSnapshot       Json
+  status              SaleStatus @default(COMPLETED)
+  currency            String     @default("THB")
+  totalMinor          Int
+  createdAt           DateTime   @default(now())
+  voidedAt            DateTime?
+  voidedById          String?
+  voidedBy            User?      @relation("SaleVoidedBy", fields: [voidedById], references: [id], onDelete: Restrict)
+  voidReason          String?
+  refundConfirmedAt   DateTime?
+
+  items              SaleItem[]
+  payment            Payment?
+  inventoryMovements InventoryMovement[]
+
+  @@index([createdAt, status])
+  @@index([cashierId, createdAt])
+}
+
+model SaleItem {
+  id             String  @id @default(cuid())
+  saleId         String
+  sale           Sale    @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  productId      String
+  product        Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  skuSnapshot    String
+  nameSnapshot   String
+  unitPriceMinor Int
+  qty            Int
+  lineTotalMinor Int
+
+  @@index([saleId])
+  @@index([productId])
+}
+
+model Payment {
+  id            String        @id @default(cuid())
+  saleId        String        @unique
+  sale          Sale          @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  method        PaymentMethod @default(CASH)
+  receivedMinor Int
+  changeMinor   Int
+  amountMinor   Int
+  createdAt     DateTime      @default(now())
+}
+
+model StoreSettings {
+  id            String   @id @default("default")
+  storeName     String
+  address       String   @default("")
+  contact       String   @default("")
+  currency      String   @default("THB")
+  timezone      String   @default("Asia/Bangkok")
+  receiptFooter String   @default("")
+  updatedAt     DateTime @updatedAt
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String
+  actor      User     @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  action     String
+  entityType String
+  entityId   String
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([entityType, entityId])
+}
