@@ -1,7 +1,12 @@
 "use client";
 
-import { useState } from "react";
-import { DEFAULT_LOCALE, DEFAULT_TIMEZONE, formatThb } from "@/lib/currency";
+import { useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { formatThb, minorToBahtInput, parseBahtToMinor } from "@/lib/currency";
+import type { ActionResult } from "@/lib/server/errors";
+import { checkoutSaleAction } from "@/modules/sales/actions";
+import type { ReceiptDTO } from "@/modules/sales/service";
+import ReceiptModal from "./ReceiptModal";
 
 export type PosProduct = {
   id: string;
@@ -16,31 +21,40 @@ type CartItem = PosProduct & {
   quantity: number;
 };
 
-type Receipt = {
-  invoice: string;
-  date: string;
-  cashier: string;
-  items: CartItem[];
-  totalItems: number;
-  subtotalMinor: number;
-  totalMinor: number;
-};
+type CheckoutHandler = (input: {
+  requestId: string;
+  items: Array<{
+    productId: string;
+    qty: number;
+    expectedPriceMinor: number;
+  }>;
+  cashReceivedMinor: number;
+}) => Promise<ActionResult<ReceiptDTO>>;
 
 interface PosClientProps {
   initialProducts: PosProduct[];
   cashierName?: string;
+  onCheckout?: CheckoutHandler;
 }
 
 export default function PosClient({
   initialProducts,
-  cashierName = "Cashier",
+  onCheckout = checkoutSaleAction,
 }: PosClientProps) {
+  const router = useRouter();
   const [cart, setCart] = useState<CartItem[]>([]);
   const [search, setSearch] = useState("");
+  const [cashInput, setCashInput] = useState("");
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<ReceiptDTO | null>(null);
+  const [isPending, startTransition] = useTransition();
 
-  const [showReceipt, setShowReceipt] = useState(false);
+  // Stable idempotency key per cart+cash attempt; reset only when payload changes or checkout succeeds
+  const pendingRequestIdRef = useRef<string | null>(null);
 
-  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const resetPendingRequestId = () => {
+    pendingRequestIdRef.current = null;
+  };
 
   const filteredProducts = initialProducts.filter(
     (product) =>
@@ -49,12 +63,14 @@ export default function PosClient({
   );
 
   const addToCart = (product: PosProduct) => {
-    if (product.stockQty <= 0) {
+    if (product.stockQty <= 0 || isPending) {
       return;
     }
 
-    const existing = cart.find((item) => item.id === product.id);
+    setErrorMessage(null);
+    resetPendingRequestId();
 
+    const existing = cart.find((item) => item.id === product.id);
     if (existing) {
       if (existing.quantity >= product.stockQty) {
         return;
@@ -62,99 +78,132 @@ export default function PosClient({
       setCart(
         cart.map((item) =>
           item.id === product.id
-            ? {
-                ...item,
-                quantity: item.quantity + 1,
-              }
+            ? { ...item, quantity: item.quantity + 1 }
             : item,
         ),
       );
     } else {
-      setCart([
-        ...cart,
-        {
-          ...product,
-          quantity: 1,
-        },
-      ]);
+      setCart([...cart, { ...product, quantity: 1 }]);
     }
   };
 
   const increaseQty = (id: string) => {
+    if (isPending) return;
+    setErrorMessage(null);
+    resetPendingRequestId();
     setCart(
       cart.map((item) =>
         item.id === id && item.quantity < item.stockQty
-          ? {
-              ...item,
-              quantity: item.quantity + 1,
-            }
+          ? { ...item, quantity: item.quantity + 1 }
           : item,
       ),
     );
   };
 
   const decreaseQty = (id: string) => {
+    if (isPending) return;
+    setErrorMessage(null);
+    resetPendingRequestId();
     setCart(
       cart
         .map((item) =>
-          item.id === id
-            ? {
-                ...item,
-                quantity: item.quantity - 1,
-              }
-            : item,
+          item.id === id ? { ...item, quantity: item.quantity - 1 } : item,
         )
         .filter((item) => item.quantity > 0),
     );
   };
 
   const removeItem = (id: string) => {
+    if (isPending) return;
+    setErrorMessage(null);
+    resetPendingRequestId();
     setCart(cart.filter((item) => item.id !== id));
   };
 
   const clearCart = () => {
+    if (isPending) return;
+    setErrorMessage(null);
+    resetPendingRequestId();
     setCart([]);
+    setCashInput("");
   };
 
   const totalMinor = cart.reduce(
     (sum, item) => sum + item.priceMinor * item.quantity,
     0,
   );
-
   const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
-
   const subtotalMinor = totalMinor;
 
-  const checkout = () => {
+  const parsedCashMinor = cashInput.trim() ? parseBahtToMinor(cashInput) : null;
+  const changePreviewMinor =
+    parsedCashMinor !== null && totalMinor > 0
+      ? parsedCashMinor - totalMinor
+      : null;
+
+  const handleCheckout = () => {
+    if (isPending) return;
+    setErrorMessage(null);
+
     if (cart.length === 0) {
-      alert("Cart is empty");
+      setErrorMessage("Cart is empty. Select at least one product.");
       return;
     }
 
-    const invoice = `INV-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+    if (parsedCashMinor === null) {
+      setErrorMessage("Please enter a valid cash received amount in THB.");
+      return;
+    }
 
-    const date = new Date().toLocaleString(DEFAULT_LOCALE, {
-      timeZone: DEFAULT_TIMEZONE,
+    if (parsedCashMinor < totalMinor) {
+      setErrorMessage(
+        `Cash received (${formatThb(parsedCashMinor)}) is less than total (${formatThb(totalMinor)}).`,
+      );
+      return;
+    }
+
+    if (!pendingRequestIdRef.current) {
+      pendingRequestIdRef.current = crypto.randomUUID();
+    }
+
+    const requestId = pendingRequestIdRef.current;
+    const payload = {
+      requestId,
+      items: cart.map((item) => ({
+        productId: item.id,
+        qty: item.quantity,
+        expectedPriceMinor: item.priceMinor,
+      })),
+      cashReceivedMinor: parsedCashMinor,
+    };
+
+    startTransition(async () => {
+      try {
+        const result = await onCheckout(payload);
+
+        if (!result.ok) {
+          setErrorMessage(result.message);
+          if (result.code === "PRICE_CHANGED" || result.code === "OUT_OF_STOCK") {
+            // Refresh live product prices/stock and generate a fresh key for the revised attempt
+            resetPendingRequestId();
+            router.refresh();
+          }
+          return;
+        }
+
+        // Clear cart ONLY after server commit succeeds
+        resetPendingRequestId();
+        setReceipt(result.data);
+        setCart([]);
+        setCashInput("");
+        router.refresh();
+      } catch {
+        // Keep pendingRequestIdRef intact so retrying submits the exact same idempotency key
+        setErrorMessage(
+          "Network error during checkout. Click Checkout again to safely retry without double-charging.",
+        );
+      }
     });
-
-    setReceipt({
-      invoice,
-      date,
-      cashier: cashierName,
-      items: cart.map((item) => ({ ...item })),
-      totalItems,
-      subtotalMinor,
-      totalMinor,
-    });
-
-    setShowReceipt(true);
-
-    setCart([]);
-  };
-
-  const closeReceipt = () => {
-    setShowReceipt(false);
-    setReceipt(null);
   };
 
   return (
@@ -193,7 +242,7 @@ export default function PosClient({
                     key={product.id}
                     onClick={() => addToCart(product)}
                     className={`border rounded-xl p-4 transition ${
-                      outOfStock
+                      outOfStock || isPending
                         ? "opacity-50 cursor-not-allowed bg-gray-50"
                         : "cursor-pointer hover:bg-gray-50 hover:shadow-md"
                     }`}>
@@ -244,8 +293,10 @@ export default function PosClient({
                       </div>
 
                       <button
+                        type="button"
+                        disabled={isPending}
                         onClick={() => removeItem(item.id)}
-                        className="text-red-500 hover:text-red-700 text-sm cursor-pointer">
+                        className="text-red-500 hover:text-red-700 text-sm cursor-pointer disabled:opacity-40">
                         Remove
                       </button>
                     </div>
@@ -253,16 +304,19 @@ export default function PosClient({
                     <div className="flex items-center justify-between mt-4">
                       <div className="flex items-center gap-3">
                         <button
+                          type="button"
+                          disabled={isPending}
                           onClick={() => decreaseQty(item.id)}
-                          className="w-8 h-8 rounded bg-gray-200 hover:bg-gray-300 cursor-pointer">
+                          className="w-8 h-8 rounded bg-gray-200 hover:bg-gray-300 cursor-pointer disabled:opacity-40">
                           -
                         </button>
 
                         <span className="font-semibold">{item.quantity}</span>
 
                         <button
+                          type="button"
+                          disabled={isPending || item.quantity >= item.stockQty}
                           onClick={() => increaseQty(item.id)}
-                          disabled={item.quantity >= item.stockQty}
                           className="w-8 h-8 rounded bg-gray-200 hover:bg-gray-300 disabled:opacity-40 cursor-pointer">
                           +
                         </button>
@@ -278,143 +332,108 @@ export default function PosClient({
             )}
           </div>
 
-          <hr className="my-6" />
+          <hr className="my-5" />
 
           <div className="space-y-2">
             <div className="flex justify-between">
               <span>Total Item</span>
-
               <span>{totalItems}</span>
             </div>
 
             <div className="flex justify-between">
               <span>Subtotal</span>
-
               <span>{formatThb(subtotalMinor)}</span>
             </div>
 
             <div className="border-t pt-3 mt-3 flex justify-between text-2xl font-bold">
               <span>Total</span>
-
               <span>{formatThb(totalMinor)}</span>
             </div>
           </div>
 
-          <div className="space-y-3 mt-6">
+          {/* Cash Payment Input */}
+          <div className="mt-5 pt-4 border-t space-y-3">
+            <div className="flex items-center justify-between">
+              <label
+                htmlFor="cash-received"
+                className="text-sm font-medium text-gray-700">
+                Cash Received (THB ฿)
+              </label>
+              {totalMinor > 0 && (
+                <button
+                  type="button"
+                  disabled={isPending}
+                  onClick={() => {
+                    setErrorMessage(null);
+                    resetPendingRequestId();
+                    setCashInput(minorToBahtInput(totalMinor));
+                  }}
+                  className="text-xs text-blue-600 hover:underline cursor-pointer">
+                  Exact ({formatThb(totalMinor)})
+                </button>
+              )}
+            </div>
+
+            <input
+              id="cash-received"
+              type="text"
+              inputMode="decimal"
+              placeholder="e.g. 500.00"
+              value={cashInput}
+              disabled={isPending}
+              onChange={(e) => {
+                setErrorMessage(null);
+                resetPendingRequestId();
+                setCashInput(e.target.value);
+              }}
+              className="w-full border rounded-lg px-3 py-2.5 text-right font-semibold"
+            />
+
+            {changePreviewMinor !== null && (
+              <div className="flex justify-between text-sm">
+                <span>Change</span>
+                <span
+                  className={
+                    changePreviewMinor >= 0
+                      ? "font-semibold text-green-700"
+                      : "font-semibold text-red-600"
+                  }>
+                  {formatThb(changePreviewMinor)}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {errorMessage && (
+            <div
+              role="alert"
+              className="mt-4 rounded-lg bg-red-50 border border-red-200 px-3 py-2.5 text-sm text-red-700">
+              {errorMessage}
+            </div>
+          )}
+
+          <div className="space-y-3 mt-5">
             <button
-              onClick={checkout}
-              className="w-full bg-blue-600 hover:bg-blue-700 text-white py-3 rounded-lg transition cursor-pointer">
-              Checkout
+              type="button"
+              disabled={isPending || cart.length === 0}
+              onClick={handleCheckout}
+              className="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 text-white py-3 rounded-lg font-medium transition cursor-pointer disabled:cursor-not-allowed">
+              {isPending ? "Processing Checkout..." : "Checkout"}
             </button>
 
             <button
+              type="button"
+              disabled={isPending || cart.length === 0}
               onClick={clearCart}
-              className="w-full bg-red-500 hover:bg-red-600 text-white py-3 rounded-lg transition cursor-pointer">
+              className="w-full bg-red-500 hover:bg-red-600 disabled:bg-red-300 text-white py-3 rounded-lg font-medium transition cursor-pointer disabled:cursor-not-allowed">
               Clear Cart
             </button>
           </div>
         </div>
       </div>
 
-      {showReceipt && receipt && (
-        <div className="print-overlay fixed inset-0 bg-black/50 flex items-center justify-center overflow-y-auto p-6 z-50">
-          <div
-            id="receipt"
-            className="bg-white rounded-xl shadow-xl w-full max-w-lg my-10 max-h-[90vh] overflow-y-auto p-6">
-            <div className="text-center border-b pb-4 mb-5">
-              <h2 className="text-3xl font-bold">Marvelle Cake</h2>
-
-              <p className="text-gray-500">Bakery & Cake Shop</p>
-
-              <p className="text-gray-400 text-sm mt-1">Transaction Receipt</p>
-            </div>
-
-            <div className="space-y-1 text-sm">
-              <p>
-                <strong>Invoice :</strong> {receipt.invoice}
-              </p>
-
-              <p>
-                <strong>Date :</strong> {receipt.date}
-              </p>
-
-              <p>
-                <strong>Cashier :</strong> {receipt.cashier}
-              </p>
-
-              <p>
-                <strong>Payment :</strong> Cash
-              </p>
-            </div>
-
-            <hr className="my-5" />
-
-            <div className="space-y-3">
-              {receipt.items.map((item) => (
-                <div key={item.id} className="flex justify-between">
-                  <div>
-                    <p className="font-medium">{item.name}</p>
-
-                    <p className="text-sm text-gray-500">
-                      {item.quantity} × {formatThb(item.priceMinor)}
-                    </p>
-                  </div>
-
-                  <p className="font-semibold">
-                    {formatThb(item.priceMinor * item.quantity)}
-                  </p>
-                </div>
-              ))}
-            </div>
-
-            <hr className="my-6" />
-
-            <div className="space-y-2">
-              <div className="flex justify-between">
-                <span>Total Item</span>
-
-                <span>{receipt.totalItems}</span>
-              </div>
-
-              <div className="flex justify-between">
-                <span>Subtotal</span>
-
-                <span>{formatThb(receipt.subtotalMinor)}</span>
-              </div>
-
-              <div className="border-t pt-3 mt-3 flex justify-between text-2xl font-bold">
-                <span>Total</span>
-
-                <span>{formatThb(receipt.totalMinor)}</span>
-              </div>
-            </div>
-
-            <div className="border-t mt-6 pt-6">
-              <div className="text-center text-sm text-gray-500">
-                <p>Thank you for shopping at Marvelle Cake</p>
-                <p>Freshly Baked with Love ❤️</p>
-              </div>
-
-              <div className="mt-5 border-t pt-3 text-center text-xs text-gray-500">
-                www.marvellecake.com
-              </div>
-            </div>
-
-            <div className="flex gap-3 mt-6 no-print">
-              <button
-                onClick={() => window.print()}
-                className="flex-1 bg-green-600 hover:bg-green-700 text-white py-3 rounded-lg font-semibold transition cursor-pointer">
-                🖨 Print Receipt
-              </button>
-
-              <button
-                onClick={closeReceipt}
-                className="flex-1 bg-blue-600 hover:bg-blue-700 text-white py-3 rounded-lg font-semibold transition cursor-pointer">
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
+      {receipt && (
+        <ReceiptModal receipt={receipt} onClose={() => setReceipt(null)} />
       )}
     </div>
   );
