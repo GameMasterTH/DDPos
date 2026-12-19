@@ -6,6 +6,8 @@ import { db } from "@/lib/server/db";
 import { toActionError, type ActionResult } from "@/lib/server/errors";
 import {
   createProduct,
+  listActiveProductsForPos,
+  lookupActiveProductBySku,
   setProductActive,
   updateProduct,
   type ProductDTO,
@@ -59,6 +61,30 @@ export async function setProductActiveAction(input: {
     revalidatePath("/pos");
     revalidatePath("/dashboard");
     return { ok: true, data: updated };
+  } catch (err) {
+    return toActionError(err);
+  }
+}
+
+export async function lookupPosProductBySkuAction(
+  sku: string,
+): Promise<ActionResult<ProductDTO>> {
+  try {
+    const session = await requireActionPermission("products:read");
+    const product = await lookupActiveProductBySku(db, session.user, { sku });
+    return { ok: true, data: product };
+  } catch (err) {
+    return toActionError(err);
+  }
+}
+
+export async function listActiveProductsForPosAction(): Promise<
+  ActionResult<ProductDTO[]>
+> {
+  try {
+    const session = await requireActionPermission("products:read");
+    const products = await listActiveProductsForPos(db, session.user);
+    return { ok: true, data: products };
   } catch (err) {
     return toActionError(err);
   }

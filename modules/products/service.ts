@@ -5,10 +5,12 @@ import type { AuthUser } from "@/lib/server/session";
 import {
   createProductSchema,
   listProductsQuerySchema,
+  lookupProductBySkuSchema,
   setProductActiveSchema,
   updateProductSchema,
   type CreateProductInput,
   type ListProductsQuery,
+  type LookupProductBySkuInput,
   type SetProductActiveInput,
   type UpdateProductInput,
 } from "./schema";
@@ -153,6 +155,37 @@ export async function listActiveProductsForPos(
     select: PRODUCT_SELECT,
     orderBy: [{ name: "asc" }],
   });
+}
+
+export async function lookupActiveProductBySku(
+  prisma: PrismaClient,
+  actor: AuthUser | null | undefined,
+  rawInput: LookupProductBySkuInput,
+): Promise<ProductDTO> {
+  assertPermission(actor, "products:read");
+
+  const input = parseOrThrow(lookupProductBySkuSchema.safeParse(rawInput));
+
+  const product = await prisma.product.findFirst({
+    where: {
+      sku: { equals: input.sku, mode: "insensitive" },
+    },
+    select: PRODUCT_SELECT,
+  });
+
+  if (!product) {
+    throw new AppError("NOT_FOUND", "No product found with that SKU.");
+  }
+
+  if (!product.active) {
+    throw new AppError("CONFLICT", "This product is inactive and cannot be sold.");
+  }
+
+  if (product.stockQty <= 0) {
+    throw new AppError("OUT_OF_STOCK", "This product is currently out of stock.");
+  }
+
+  return product;
 }
 
 export async function createProduct(

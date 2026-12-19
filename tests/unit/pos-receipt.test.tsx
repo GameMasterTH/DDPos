@@ -20,6 +20,11 @@ vi.mock("@/modules/sales/actions", () => ({
   checkoutSaleAction: vi.fn(),
 }));
 
+vi.mock("@/modules/products/actions", () => ({
+  lookupPosProductBySkuAction: vi.fn(),
+  listActiveProductsForPosAction: vi.fn(),
+}));
+
 afterEach(() => {
   cleanup();
 });

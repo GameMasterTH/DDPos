@@ -10,6 +10,7 @@ import {
   createProduct,
   listActiveProductsForPos,
   listProducts,
+  lookupActiveProductBySku,
   setProductActive,
   updateProduct,
 } from "@/modules/products/service";
@@ -239,5 +240,64 @@ describe("Products CRUD & Inventory Movements integration", () => {
     });
     expect(allProducts.items).toHaveLength(1);
     expect(allProducts.items[0]?.active).toBe(false);
+  });
+
+  it("looks up active in-stock products by exact SKU case-insensitively and rejects invalid states", async () => {
+    const { prisma } = dbHandle;
+
+    const activeProduct = await createProduct(prisma, managerActor, {
+      sku: "MC-101",
+      name: "Matcha Swiss Roll",
+      category: "Cake",
+      priceMinor: 14500,
+      openingStock: 6,
+    });
+
+    const inactiveProduct = await createProduct(prisma, managerActor, {
+      sku: "MC-102",
+      name: "Seasonal Tart",
+      category: "Tart",
+      priceMinor: 12000,
+      openingStock: 3,
+    });
+    await setProductActive(prisma, managerActor, {
+      id: inactiveProduct.id,
+      active: false,
+    });
+
+    await createProduct(prisma, managerActor, {
+      sku: "MC-103",
+      name: "Sold Out Cookie",
+      category: "Cookie",
+      priceMinor: 5500,
+      openingStock: 0,
+    });
+
+    // Case-insensitive exact SKU match works for cashier
+    const found = await lookupActiveProductBySku(prisma, cashierActor, {
+      sku: "mc-101",
+    });
+    expect(found.id).toBe(activeProduct.id);
+    expect(found.sku).toBe("MC-101");
+
+    // Inactive product rejected with CONFLICT
+    await expect(
+      lookupActiveProductBySku(prisma, cashierActor, { sku: "MC-102" }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+
+    // Zero-stock product rejected with OUT_OF_STOCK
+    await expect(
+      lookupActiveProductBySku(prisma, cashierActor, { sku: "MC-103" }),
+    ).rejects.toMatchObject({ code: "OUT_OF_STOCK" });
+
+    // Unknown SKU rejected with NOT_FOUND
+    await expect(
+      lookupActiveProductBySku(prisma, cashierActor, { sku: "MC-999" }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+    // Null actor rejected with UNAUTHENTICATED
+    await expect(
+      lookupActiveProductBySku(prisma, null, { sku: "MC-101" }),
+    ).rejects.toMatchObject({ code: "UNAUTHENTICATED" });
   });
 });

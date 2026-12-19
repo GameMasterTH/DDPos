@@ -133,3 +133,152 @@ test("healthcheck, manager setup, cashier RBAC, atomic POS checkout, persistence
   await page.getByRole("button", { name: "Receipt / Reprint" }).first().click();
   await expect(page.locator("#receipt")).toContainText("฿150.00");
 });
+
+test("POS category chips, Enter SKU lookup, low-stock guard, clear cart confirm, and live price-change recovery", async ({
+  page,
+}) => {
+  const setupHandle = createCliDb(TEST_DB_URL);
+  let cakeProductId = "";
+  try {
+    await setupHandle.prisma.user.create({
+      data: {
+        username: "e2e_pos_cashier",
+        passwordHash: await hashPassword("CashierPass123!"),
+        role: "CASHIER",
+        active: true,
+      },
+    });
+
+    const cake = await setupHandle.prisma.product.create({
+      data: {
+        sku: "MC-CAKE-LOW",
+        name: "Low Stock Pandan Cake",
+        category: "Cake",
+        priceMinor: 15000,
+        stockQty: 3,
+        active: true,
+      },
+    });
+    cakeProductId = cake.id;
+
+    await setupHandle.prisma.product.create({
+      data: {
+        sku: "MC-BRN-1",
+        name: "Fudge Brownie Box",
+        category: "Brownies",
+        priceMinor: 12000,
+        stockQty: 5,
+        active: true,
+      },
+    });
+
+    await setupHandle.prisma.product.create({
+      data: {
+        sku: "MC-INACT",
+        name: "Retired Cake",
+        category: "Cake",
+        priceMinor: 9900,
+        stockQty: 4,
+        active: false,
+      },
+    });
+  } finally {
+    await setupHandle.close();
+  }
+
+  // 1. Log in as cashier -> /pos
+  await page.goto("/login");
+  await page.getByLabel("Username").fill("e2e_pos_cashier");
+  await page.getByLabel("Password").fill("CashierPass123!");
+  await page.getByRole("button", { name: "Sign In" }).click();
+  await expect(page).toHaveURL(/\/pos$/);
+
+  // 2. Verify low-stock badge is visible
+  await expect(page.getByText("Low: 3")).toBeVisible();
+
+  // 3. Category chip filtering
+  await page.getByRole("button", { name: "Brownies" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Fudge Brownie Box" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Low Stock Pandan Cake" }),
+  ).toHaveCount(0);
+
+  await page.getByRole("button", { name: "All" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Low Stock Pandan Cake" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Fudge Brownie Box" }),
+  ).toBeVisible();
+
+  // 4. Enter SKU lookup 4 times on stock=3 item -> stops at 3 and alerts on 4th
+  const searchInput = page.getByPlaceholder(
+    "Search name, category, or enter SKU...",
+  );
+  for (let i = 0; i < 3; i++) {
+    await searchInput.fill("MC-CAKE-LOW");
+    await searchInput.press("Enter");
+    await expect(searchInput).toHaveValue("");
+  }
+  await expect(page.getByText("Total Item").locator("..")).toContainText("3");
+
+  const posAlert = page.locator('[role="alert"]:not(#__next-route-announcer__)');
+  await searchInput.fill("MC-CAKE-LOW");
+  await searchInput.press("Enter");
+  await expect(posAlert).toContainText("only 3 in stock");
+  await expect(page.getByText("Total Item").locator("..")).toContainText("3");
+
+  // 5. Enter inactive SKU -> error shown, cart unchanged
+  await searchInput.fill("MC-INACT");
+  await searchInput.press("Enter");
+  await expect(posAlert).toBeVisible();
+  await expect(page.getByText("Cart (1)")).toBeVisible();
+  await expect(page.getByText("Total Item").locator("..")).toContainText("3");
+
+  // 6. Clear Cart confirmation modal: Cancel keeps cart, Confirm Clear empties it
+  await page.getByRole("button", { name: "Clear Cart" }).click();
+  const confirmDialog = page.getByRole("dialog");
+  await expect(confirmDialog).toBeVisible();
+  await confirmDialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(confirmDialog).toHaveCount(0);
+  await expect(page.getByText("Cart (1)")).toBeVisible();
+
+  await page.getByRole("button", { name: "Clear Cart" }).click();
+  await expect(confirmDialog).toBeVisible();
+  await confirmDialog.getByRole("button", { name: "Confirm Clear" }).click();
+  await expect(page.getByText("Cart (0)")).toBeVisible();
+  await expect(page.getByText("No items selected")).toBeVisible();
+
+  // 7. Live PRICE_CHANGED recovery (reset search filter left by invalid SKU lookup)
+  await page.getByRole("button", { name: "Reset Filters" }).click();
+  await page.getByText("Low Stock Pandan Cake").click();
+  await page.getByLabel("Cash Received (THB ฿)").fill("200");
+
+  const priceHandle = createCliDb(TEST_DB_URL);
+  try {
+    await priceHandle.prisma.product.update({
+      where: { id: cakeProductId },
+      data: { priceMinor: 17500 },
+    });
+  } finally {
+    await priceHandle.close();
+  }
+
+  await page.getByRole("button", { name: "Checkout" }).click();
+  await expect(posAlert).toContainText(
+    "Prices or stock were refreshed.",
+  );
+  await expect(
+    page.getByText("Total", { exact: true }).locator(".."),
+  ).toContainText("฿175.00");
+
+  // Retry Checkout with refreshed price (฿200 >= ฿175 -> ฿25 change)
+  await page.getByRole("button", { name: "Checkout" }).click();
+  const receipt = page.locator("#receipt");
+  await expect(receipt).toBeVisible();
+  await expect(receipt).toContainText("฿175.00");
+  await expect(receipt).toContainText("฿200.00");
+  await expect(receipt).toContainText("฿25.00");
+});

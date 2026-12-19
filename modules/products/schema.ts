@@ -66,7 +66,16 @@ export const setProductActiveSchema = z.object({
   active: z.boolean(),
 });
 
+export const lookupProductBySkuSchema = z.object({
+  sku: z
+    .string()
+    .trim()
+    .min(1, "SKU is required")
+    .max(64, "SKU must be at most 64 characters"),
+});
+
 export type ListProductsQuery = z.input<typeof listProductsQuerySchema>;
 export type CreateProductInput = z.input<typeof createProductSchema>;
 export type UpdateProductInput = z.input<typeof updateProductSchema>;
 export type SetProductActiveInput = z.input<typeof setProductActiveSchema>;
+export type LookupProductBySkuInput = z.input<typeof lookupProductBySkuSchema>;
