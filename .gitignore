@@ -41,6 +41,10 @@ yarn-error.log*
 # local database backups
 /backups
 
+# playwright e2e artifacts
+/playwright-report
+/test-results
+
 # vercel
 .vercel
 

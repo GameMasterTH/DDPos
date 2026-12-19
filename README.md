@@ -1,271 +1,123 @@
-# <p align="center">Marvelle POS</p>
+# Marvelle POS (DDPos) — Core MVP
 
-<p align="center">
-  <img src="design/banner.png" alt="Marvelle POS Banner" width="100%">
-</p>
+Single-store Point of Sale system for **Marvelle Cake** built with **Next.js 16 (App Router + Turbopack)**, **React 19**, **Tailwind CSS v4**, **TypeScript**, and **PostgreSQL 18 + Prisma `7.10.1` (`@prisma/adapter-pg`)**.
 
-<p align="center">
-Modern Point of Sale (POS) System for Bakery & Cake Shop<br>
-Built with <b>Next.js</b>, <b>TypeScript</b>, and <b>Tailwind CSS</b>.
-</p>
+## Core Capabilities
 
----
-
-# 📖 Overview
-
-Marvelle POS adalah aplikasi Point of Sale modern yang dirancang khusus untuk membantu operasional toko roti dan bakery seperti **Marvelle Cake**.
-
-Fokus utama project ini adalah membangun sistem POS yang cepat, sederhana, modern, dan mudah dikembangkan.
+- **Currency & Timezone**: **THB (`฿`)** stored strictly as integer minor units (**satang = baht × 100**, zero floating-point math) and **`Asia/Bangkok`** timezone.
+- **Custom Session Auth & RBAC**: Prisma `User` + `Session` (SHA-256 hashed 256-bit opaque token cookies, `HttpOnly`, `SameSite=Lax`, `Secure` in production), Node.js built-in `crypto.scrypt` password hashing, login rate limiting, Next.js 16 `proxy.ts` + server-side DAL/Server Action RBAC (`MANAGER` vs `CASHIER`), and last-active-manager protection.
+- **Products & Inventory**: PostgreSQL-backed Product CRUD (SKU uniqueness, search, status filter, pagination, deactivate instead of hard delete) and atomic non-negative stock adjustments with `InventoryMovement` and `AuditLog`.
+- **Atomic POS Checkout & Immutable Receipts**: Single-transaction checkout with server-authoritative pricing (`PRICE_CHANGED`), ordered conditional stock guards (`stockQty >= qty`), bounded deadlock/serialization retries, `requestId` + SHA-256 fingerprint idempotency, cash received/change, and immutable receipt snapshots with A4 print CSS.
+- **Transactions, Void & Dashboard**: Paginated/filtered transaction history (cashiers scoped to own sales), immutable receipt reprints, Manager-only single-void with cash refund confirmation and atomic stock reversal, and real PostgreSQL Dashboard aggregates in `Asia/Bangkok`.
+- **Store Settings & Health Check**: Audited store/receipt settings with currency lock after first sale, structured JSON logging with secret redaction, and `GET /api/health` database readiness probe.
 
 ---
 
-# ✨ Features
+## Prerequisites
 
-### Current Features
-
-- 📊 Dashboard
-- 📦 Product Management
-- 🛒 Point of Sale (POS)
-- 🔍 Product Search
-- ➕ Quantity Counter
-- 🧾 Receipt Generation
-- 🧹 Clear Cart
-- 🗑 Remove Item
-- 🔢 Unique Invoice Number
+- **Node.js**: `v24.19.0` (or `>= 24.0`, `^22.12`, `^20.19`)
+- **PostgreSQL**: Local PostgreSQL 18 (`127.0.0.1:5432`) with `psql`, `pg_dump`, `pg_restore`
+- **PowerShell**: Windows PowerShell 5.1+ (note: if your workspace path contains `[ ]`, use `Set-Location -LiteralPath '...'`)
 
 ---
 
-# 📸 Screenshots
+## 1. Install Dependencies & Generate Prisma Client
 
-## Dashboard
-
-![Dashboard](design/screenshots/dashboard.png)
-
----
-
-## Products
-
-![Products](design/screenshots/products.png)
-
----
-
-## POS
-
-![POS](design/screenshots/pos.png)
-
----
-
-## Receipt
-
-## ![Receipt](design/screenshots/receipt.png)
-
-# 🚀 Tech Stack
-
-## Frontend
-
-- Next.js 15
-- React
-- TypeScript
-- Tailwind CSS
-
----
-
-## Backend (Planned)
-
-- Next.js Server Actions
-- Prisma ORM
-
----
-
-## Database (Planned)
-
-- SQLite (v0.5.0)
-- PostgreSQL (Future)
-
----
-
-# 📈 Project Status
-
-| Item            | Status     |
-| --------------- | ---------- |
-| Current Version | **v0.4.0** |
-| Development     | Active     |
-| Progress        | **55%**    |
-
-Progress
-
-```
-███████████░░░░░░░░░░ 55%
+```powershell
+npm ci
+npm run db:generate
 ```
 
----
+## 2. Provision Isolated PostgreSQL Databases & Least-Privilege Roles
 
-# 🗺 Roadmap
+DDPos uses dedicated databases (`ddpos_dev`, `ddpos_test`, `ddpos_restore_verify`) and non-superuser roles (`ddpos_migrator`, `ddpos_app`), isolated from any other local PostgreSQL database.
 
-## ✅ v0.1.0 — Project Initialization
+Run the provisioning script once (prompts for PostgreSQL admin credentials without echoing passwords, writes gitignored `.env`):
 
-- [x] Setup Git Repository
-- [x] Initialize Next.js
-- [x] Configure TypeScript
-- [x] Configure TailwindCSS
-- [x] Initial Documentation
-
----
-
-## ✅ v0.2.0 — Dashboard Module
-
-- [x] Dashboard Layout
-- [x] Sidebar Navigation
-- [x] Statistics Cards
-- [x] Navigation Menu
-
----
-
-## ✅ v0.3.0 — Product Module
-
-- [x] Product Management
-- [x] Product Statistics
-- [x] Product Search
-- [x] Product CRUD Layout
-
----
-
-## 🚧 v0.4.0 — POS Module
-
-- [x] Product Selection
-- [x] Shopping Cart
-- [x] Product Search
-- [x] Quantity Counter
-- [x] Remove Item
-- [x] Clear Cart
-- [x] Auto Total Calculation
-- [x] Checkout Process
-- [x] Receipt Popup
-- [x] Unique Invoice Number
-- [ ] Print Receipt
-- [ ] Payment Method
-
----
-
-## ⏳ v0.5.0 — Database Integration
-
-Planned
-
-- [ ] SQLite
-- [ ] Prisma ORM
-- [ ] Product Database
-- [ ] Transaction Database
-- [ ] Inventory Management
-- [ ] Persistent Data
-
----
-
-## 🎯 v1.0.0 — Stable Release
-
-- [ ] Dashboard Analytics
-- [ ] Sales Charts
-- [ ] Reports
-- [ ] Customer Management
-- [ ] Authentication
-- [ ] QRIS Integration
-- [ ] Export PDF
-- [ ] Export Excel
-
----
-
-# ⚙️ Installation
-
-Clone repository
-
-```bash
-git clone https://github.com/systemzerodev/marvelle-pos-system.git
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\setup-local-postgres.ps1
 ```
 
-Install dependencies
+Or follow the manual SQL steps in [docs/DATABASE_OPERATIONS.md](docs/DATABASE_OPERATIONS.md) and copy `.env.example` to `.env`.
 
-```bash
-npm install
+## 3. Apply Migrations & Bootstrap Initial Manager
+
+```powershell
+# Apply SQL migrations to ddpos_dev (uses MIGRATION_DATABASE_URL)
+npm run db:migrate:deploy
+
+# Production-safe bootstrap: creates THB/Asia/Bangkok StoreSettings + initial MANAGER
+# (uses BOOTSTRAP_MANAGER_USERNAME / BOOTSTRAP_MANAGER_PASSWORD from .env; no mock products)
+npm run db:bootstrap
 ```
 
-Run development server
+Optional **development-only** demo seed (refuses to run when `NODE_ENV=production`):
 
-```bash
+```powershell
+npm run db:seed:demo
+```
+
+## 4. Build & Run
+
+```powershell
+# Development
 npm run dev
+
+# Production build & start
+npm run build
+npm run start
 ```
 
-Open
+Verify readiness:
 
-```
-http://localhost:3000
-```
-
----
-
-# 📂 Project Structure
-
-```
-Marvelle-POS-System
-│
-├── app/
-├── components/
-├── design/
-├── public/
-├── README.md
-├── LICENSE
-└── package.json
+```powershell
+Invoke-RestMethod http://127.0.0.1:3000/api/health
 ```
 
 ---
 
-# 📝 Changelog
+## 5. Self-Host Production Hardening Checklist
 
-## v0.4.0
-
-### Added
-
-- POS Module
-- Shopping Cart
-- Product Search
-- Quantity Control
-- Receipt Popup
-- Invoice Generator
-- Clear Cart
-- Remove Item
-
-### Improved
-
-- Better POS Layout
-- Improved User Experience
-- Better Receipt Design
+- **HTTPS Reverse Proxy**: Place Next.js behind an HTTPS reverse proxy (e.g., Caddy / Nginx / IIS) so `Secure` session cookies are transmitted over TLS only.
+- **Private Database Network**: Keep PostgreSQL bound to `127.0.0.1` / private network; never expose port `5432` to the public Internet.
+- **Least-Privilege Runtime Role**: Set `DATABASE_URL` to `ddpos_app` (`NOSUPERUSER`, DML-only) and reserve `MIGRATION_DATABASE_URL` (`ddpos_migrator`) strictly for `npm run db:migrate:deploy`.
+- **Migrations Policy**: Use `npm run db:migrate:deploy` for releases; never run `prisma migrate reset` on production.
+- **Secrets**: Never commit `.env`; rotate `BOOTSTRAP_MANAGER_PASSWORD` and change the manager password after initial sign-in.
 
 ---
 
-# 🎯 Upcoming
+## 6. Backup & Restore (`pg_dump -Fc` / `pg_restore`)
 
-Next milestone (**v0.5.0**)
+Never copy the live PostgreSQL data directory as a logical backup.
 
-- SQLite Database
-- Prisma ORM
-- Persistent Products
-- Persistent Transactions
-- Inventory System
+```powershell
+# Create custom-format backup in ./backups/ (gitignored)
+powershell -ExecutionPolicy Bypass -File .\scripts\backup-postgres.ps1
 
----
+# Verify restore into separate verification database (RESTORE_VERIFY_DATABASE_URL)
+powershell -ExecutionPolicy Bypass -File .\scripts\restore-postgres.ps1 -DumpFile .\backups\ddpos_dev_YYYYMMDD_HHMMSS.dump
+```
 
-# 📄 License
-
-This project is licensed under the **MIT License**.
+Store encrypted backup copies off-host according to your store's RPO/RTO schedule and periodically verify restore integrity.
 
 ---
 
-# 👨‍💻 Author
+## 7. Verification Commands
 
-**SystemZeroDev**
-
-Built with ❤️ using Next.js, TypeScript and Tailwind CSS.
+```powershell
+npm run lint
+npx tsc --noEmit
+npm run test
+npm run test:integration
+npm run build
+npm audit
+```
 
 ---
 
-<p align="center">
-⭐ If you like this project, don't forget to give it a star!
-</p>
+## 8. Troubleshooting
+
+- **`fe_sendauth: no password supplied` / `password authentication failed`**: Verify `.env` credentials match `ddpos_app` / `ddpos_migrator` and check `pg_hba.conf` uses `scram-sha-256` on `127.0.0.1/32`.
+- **`relation "..." does not exist` in integration tests**: Apply migrations to `TEST_DATABASE_URL` (`ddpos_test`) before running `npm run test:integration`.
+- **PowerShell path errors with `[ ]` brackets**: Always use `Set-Location -LiteralPath` and `-LiteralPath` on cmdlets.
+- **Prisma CLI version mismatch**: Pin exact `7.10.1` for `prisma`, `@prisma/client`, and `@prisma/adapter-pg` (do not install unpinned `prisma@latest`).
