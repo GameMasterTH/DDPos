@@ -29,6 +29,7 @@ body {
   .print-overlay {
     position: static !important;
     display: block !important;
+    overflow: visible !important;
     background: white !important;
   }
 
@@ -39,6 +40,8 @@ body {
 
     width: 100%;
     max-width: 100%;
+    max-height: none !important;
+    overflow: visible !important;
 
     margin: 0;
     padding: 20px;

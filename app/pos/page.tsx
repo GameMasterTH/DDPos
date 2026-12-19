@@ -16,6 +16,8 @@ type Receipt = {
   invoice: string;
   date: string;
   items: CartItem[];
+  totalItems: number;
+  subtotal: number;
   total: number;
 };
 
@@ -134,7 +136,9 @@ export default function PosPage() {
     setReceipt({
       invoice,
       date,
-      items: [...cart],
+      items: cart.map((item) => ({ ...item })),
+      totalItems,
+      subtotal,
       total,
     });
 
@@ -337,23 +341,19 @@ export default function PosPage() {
               <div className="flex justify-between">
                 <span>Total Item</span>
 
-                <span>{totalItems}</span>
-
-                <span>Rp {subtotal.toLocaleString("id-ID")}</span>
-
-                <span>Rp {subtotal.toLocaleString("id-ID")}</span>
+                <span>{receipt.totalItems}</span>
               </div>
 
               <div className="flex justify-between">
                 <span>Subtotal</span>
 
-                <span>Rp {subtotal.toLocaleString("id-ID")}</span>
+                <span>Rp {receipt.subtotal.toLocaleString("id-ID")}</span>
               </div>
 
               <div className="border-t pt-3 mt-3 flex justify-between text-2xl font-bold">
                 <span>Total</span>
 
-                <span>Rp {subtotal.toLocaleString("id-ID")}</span>
+                <span>Rp {receipt.total.toLocaleString("id-ID")}</span>
               </div>
             </div>
 
