@@ -1,4 +1,8 @@
-export default function DashboardPage() {
+import { requireRole } from "@/lib/server/auth";
+
+export default async function DashboardPage() {
+  await requireRole("MANAGER");
+
   return (
     <div className="p-8">
       {/* Header */}

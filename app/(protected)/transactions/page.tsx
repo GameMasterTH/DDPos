@@ -1,4 +1,8 @@
-export default function TransactionsPage() {
+import { requireAuth } from "@/lib/server/auth";
+
+export default async function TransactionsPage() {
+  await requireAuth();
+
   return (
     <div className="p-8">
       <h1 className="text-5xl font-bold mb-8">Transactions</h1>

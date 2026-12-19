@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, within } from "@testing-library/react";
-import PosPage from "@/app/pos/page";
+import PosClient from "@/components/pos/PosClient";
 
 afterEach(() => {
   cleanup();
@@ -8,7 +8,7 @@ afterEach(() => {
 
 describe("POS receipt snapshot regression", () => {
   it("preserves receipt item count, subtotal, and total after checkout clears the cart", () => {
-    const { container, getByRole, getByText } = render(<PosPage />);
+    const { container, getByRole, getByText } = render(<PosClient />);
 
     // Add Chiffon Cake Pandan (65.000) x2 and Butter Cake Vanilla (75.000) x1
     const pandanCard = getByText("Chiffon Cake Pandan");

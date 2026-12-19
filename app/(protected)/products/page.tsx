@@ -1,4 +1,8 @@
-export default function ProductsPage() {
+import { requireRole } from "@/lib/server/auth";
+
+export default async function ProductsPage() {
+  await requireRole("MANAGER");
+
   const products = [
     {
       id: 1,
@@ -147,7 +151,6 @@ export default function ProductsPage() {
           </tbody>
         </table>
 
-        {/* Empty State (untuk versi database nanti) */}
         {products.length === 0 && (
           <div className="p-10 text-center text-gray-500">
             No products found

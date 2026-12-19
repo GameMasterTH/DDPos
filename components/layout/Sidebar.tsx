@@ -4,42 +4,61 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   LayoutDashboard,
+  LogOut,
   Package,
   ShoppingCart,
   Receipt,
   Settings,
 } from "lucide-react";
+import { logoutAction } from "@/modules/users/actions";
 
-export default function Sidebar() {
+interface SidebarProps {
+  user: {
+    id: string;
+    username: string;
+    role: "MANAGER" | "CASHIER";
+  };
+}
+
+export default function Sidebar({ user }: SidebarProps) {
   const pathname = usePathname();
 
-  const menuItems = [
+  const allMenuItems = [
     {
       name: "Dashboard",
       href: "/dashboard",
       icon: LayoutDashboard,
+      roles: ["MANAGER"] as const,
     },
     {
       name: "Products",
       href: "/products",
       icon: Package,
+      roles: ["MANAGER"] as const,
     },
     {
       name: "POS",
       href: "/pos",
       icon: ShoppingCart,
+      roles: ["MANAGER", "CASHIER"] as const,
     },
     {
       name: "Transactions",
       href: "/transactions",
       icon: Receipt,
+      roles: ["MANAGER", "CASHIER"] as const,
     },
     {
       name: "Settings",
       href: "/settings",
       icon: Settings,
+      roles: ["MANAGER"] as const,
     },
   ];
+
+  const menuItems = allMenuItems.filter((item) =>
+    (item.roles as readonly string[]).includes(user.role),
+  );
 
   return (
     <aside className="w-64 min-h-screen bg-white border-r flex flex-col">
@@ -73,10 +92,23 @@ export default function Sidebar() {
         </ul>
       </nav>
 
-      {/* Footer */}
-      <div className="p-4 border-t">
-        <p className="font-medium">Marvelle POS</p>
-        <p className="text-sm text-gray-500">Version 0.4.0</p>
+      {/* Signed-in user + Logout */}
+      <div className="p-4 border-t space-y-3">
+        <div>
+          <p className="font-medium text-sm text-gray-900">{user.username}</p>
+          <p className="text-xs text-gray-500 uppercase">{user.role}</p>
+        </div>
+
+        <form action={logoutAction}>
+          <button
+            type="submit"
+            className="w-full flex items-center justify-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-700 hover:bg-gray-100 transition cursor-pointer">
+            <LogOut size={16} />
+            <span>Sign Out</span>
+          </button>
+        </form>
+
+        <p className="text-xs text-gray-400">Marvelle POS v0.4.0</p>
       </div>
     </aside>
   );
