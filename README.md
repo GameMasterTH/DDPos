@@ -83,6 +83,7 @@ Invoke-RestMethod http://127.0.0.1:3000/api/health
 - **Least-Privilege Runtime Role**: Set `DATABASE_URL` to `ddpos_app` (`NOSUPERUSER`, DML-only) and reserve `MIGRATION_DATABASE_URL` (`ddpos_migrator`) strictly for `npm run db:migrate:deploy`.
 - **Migrations Policy**: Use `npm run db:migrate:deploy` for releases; never run `prisma migrate reset` on production.
 - **Secrets**: Never commit `.env`; rotate `BOOTSTRAP_MANAGER_PASSWORD` and change the manager password after initial sign-in.
+- **Security & Operations Runbook**: See [docs/OPERATIONS_RUNBOOK.md](docs/OPERATIONS_RUNBOOK.md) for single-process `LoginRateLimiter` scope, reverse-proxy/TLS requirements, logging/healthcheck hygiene, CI isolation, and recovery procedures.
 
 ---
 

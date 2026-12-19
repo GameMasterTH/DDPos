@@ -108,7 +108,7 @@ export default function Sidebar({ user }: SidebarProps) {
           </button>
         </form>
 
-        <p className="text-xs text-gray-400">Marvelle POS v0.4.0</p>
+        <p className="text-xs text-gray-400">Daily Dolly Pos v0.1.0</p>
       </div>
     </aside>
   );

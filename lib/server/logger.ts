@@ -2,28 +2,51 @@ type LogLevel = "info" | "warn" | "error";
 
 const REDACTED_KEYS = new Set([
   "password",
-  "passwordHash",
+  "passwordhash",
   "token",
-  "tokenHash",
+  "tokenhash",
   "cookie",
+  "set-cookie",
   "secret",
   "authorization",
   "database_url",
+  "migration_database_url",
+  "test_database_url",
+  "restore_verify_database_url",
+  "pgpassword",
+  "bootstrap_manager_password",
 ]);
+
+function sanitizeValue(value: unknown, seen: WeakSet<object>): unknown {
+  if (value === null || typeof value !== "object" || value instanceof Date) {
+    return value;
+  }
+
+  if (seen.has(value)) {
+    return "[Circular]";
+  }
+  seen.add(value);
+
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeValue(item, seen));
+  }
+
+  const clean: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (REDACTED_KEYS.has(key.toLowerCase())) {
+      clean[key] = "[REDACTED]";
+    } else {
+      clean[key] = sanitizeValue(entry, seen);
+    }
+  }
+  return clean;
+}
 
 function sanitizeMetadata(
   meta?: Record<string, unknown>,
 ): Record<string, unknown> | undefined {
   if (!meta) return undefined;
-  const clean: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(meta)) {
-    if (REDACTED_KEYS.has(key.toLowerCase())) {
-      clean[key] = "[REDACTED]";
-    } else {
-      clean[key] = value;
-    }
-  }
-  return clean;
+  return sanitizeValue(meta, new WeakSet()) as Record<string, unknown>;
 }
 
 export function logEvent(
