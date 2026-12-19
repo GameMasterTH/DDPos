@@ -131,7 +131,10 @@ test("healthcheck, manager setup, cashier RBAC, atomic POS checkout, persistence
     page.getByRole("cell", { name: "e2e_cashier" }).first(),
   ).toBeVisible();
   await page.getByRole("button", { name: "Receipt / Reprint" }).first().click();
-  await expect(page.locator("#receipt")).toContainText("฿150.00");
+  const reprintedReceipt = page.locator("#receipt");
+  await expect(reprintedReceipt).toContainText("฿150.00");
+  await expect(reprintedReceipt).toContainText("สำเนา");
+  await expect(reprintedReceipt).toHaveAttribute("data-paper-size", "A4");
 });
 
 test("POS category chips, Enter SKU lookup, low-stock guard, clear cart confirm, and live price-change recovery", async ({

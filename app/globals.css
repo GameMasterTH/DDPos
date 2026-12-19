@@ -42,12 +42,32 @@ body {
     max-width: 100%;
     max-height: none !important;
     overflow: visible !important;
+    overflow-wrap: anywhere;
 
     margin: 0;
     padding: 20px;
 
     border-radius: 0;
     box-shadow: none;
+  }
+
+  #receipt[data-paper-size="80mm"] {
+    width: 72mm;
+    max-width: 72mm;
+    padding: 4mm;
+    font-size: 12px;
+  }
+
+  #receipt[data-paper-size="58mm"] {
+    width: 48mm;
+    max-width: 48mm;
+    padding: 3mm;
+    font-size: 11px;
+  }
+
+  #receipt .receipt-item {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 
   .no-print {

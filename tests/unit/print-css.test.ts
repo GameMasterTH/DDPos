@@ -52,4 +52,34 @@ describe("Print CSS overflow regression", () => {
 
     expect(pageRule).toMatch(/size\s*:\s*A4\s*;/);
   });
+
+  it('sets width: 72mm for #receipt[data-paper-size="80mm"]', () => {
+    const rule80mm = extractBlock(
+      printBlock,
+      /#receipt\[data-paper-size=["']80mm["']\]\s*\{/,
+    );
+
+    expect(rule80mm).toMatch(/width\s*:\s*72mm\s*;/);
+  });
+
+  it('sets width: 48mm for #receipt[data-paper-size="58mm"]', () => {
+    const rule58mm = extractBlock(
+      printBlock,
+      /#receipt\[data-paper-size=["']58mm["']\]\s*\{/,
+    );
+
+    expect(rule58mm).toMatch(/width\s*:\s*48mm\s*;/);
+  });
+
+  it("prevents page breaks inside #receipt .receipt-item", () => {
+    const itemRule = extractBlock(printBlock, /#receipt\s+\.receipt-item\s*\{/);
+
+    expect(itemRule).toMatch(/break-inside\s*:\s*avoid\s*;/);
+  });
+
+  it("sets overflow-wrap: anywhere on #receipt", () => {
+    const receiptRule = extractBlock(printBlock, /#receipt\s*\{/);
+
+    expect(receiptRule).toMatch(/overflow-wrap\s*:\s*anywhere\s*;/);
+  });
 });

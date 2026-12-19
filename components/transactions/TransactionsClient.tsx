@@ -325,7 +325,7 @@ export default function TransactionsClient({
 
       {/* Immutable Receipt Reprint Modal */}
       {receipt && (
-        <ReceiptModal receipt={receipt} onClose={() => setReceipt(null)} />
+        <ReceiptModal receipt={receipt} isReprint onClose={() => setReceipt(null)} />
       )}
 
       {/* Manager Void Confirmation Modal */}
