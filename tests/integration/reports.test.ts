@@ -38,6 +38,7 @@ describe("Sales Reports & CSV Export integration", () => {
         "Shift",
         "AuditLog",
         "Payment",
+        "SaleDiscount",
         "SaleItem",
         "InventoryMovement",
         "Sale",
@@ -47,6 +48,8 @@ describe("Sales Reports & CSV Export integration", () => {
         "Supplier",
         "StockConversion",
         "ConversionRule",
+        "BundleComponent",
+        "Promotion",
         "Product",
         "StoreSettings",
         "User"

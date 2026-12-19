@@ -38,6 +38,7 @@ describe("Cashier Shifts & Cash Drawer integration", () => {
       TRUNCATE TABLE
         "AuditLog",
         "Payment",
+        "SaleDiscount",
         "SaleItem",
         "InventoryMovement",
         "Sale",
@@ -49,6 +50,8 @@ describe("Cashier Shifts & Cash Drawer integration", () => {
         "Supplier",
         "StockConversion",
         "ConversionRule",
+        "BundleComponent",
+        "Promotion",
         "Product",
         "StoreSettings",
         "User"

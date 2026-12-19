@@ -40,6 +40,7 @@ describe("Transactions, Void Workflow & Dashboard integration", () => {
       TRUNCATE TABLE
         "AuditLog",
         "Payment",
+        "SaleDiscount",
         "SaleItem",
         "InventoryMovement",
         "Sale",
@@ -51,6 +52,8 @@ describe("Transactions, Void Workflow & Dashboard integration", () => {
         "Supplier",
         "StockConversion",
         "ConversionRule",
+        "BundleComponent",
+        "Promotion",
         "Product",
         "StoreSettings",
         "User"

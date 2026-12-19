@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { PrismaClient, SaleStatus } from "@/generated/prisma/client";
+import type { Prisma, PrismaClient, SaleStatus } from "@/generated/prisma/client";
 import {
   DEFAULT_CURRENCY,
   DEFAULT_TIMEZONE,
@@ -8,6 +8,7 @@ import {
 import { assertPermission } from "@/lib/server/authorization";
 import { AppError } from "@/lib/server/errors";
 import type { AuthUser } from "@/lib/server/session";
+import { evaluatePromotionsForCart } from "@/modules/promotions/engine";
 import {
   checkoutSchema,
   type CheckoutInput,
@@ -21,6 +22,13 @@ export interface StoreSnapshotDTO {
   receiptFooter: string;
 }
 
+export interface ReceiptDiscountDTO {
+  id: string;
+  promotionNameSnapshot: string;
+  promotionType: string;
+  discountMinor: number;
+}
+
 export interface ReceiptItemDTO {
   id: string;
   productId: string;
@@ -30,6 +38,8 @@ export interface ReceiptItemDTO {
   unitPriceMinor: number;
   qty: number;
   lineTotalMinor: number;
+  discountMinor?: number;
+  netLineTotalMinor?: number | null;
 }
 
 export interface ReceiptDTO {
@@ -43,7 +53,10 @@ export interface ReceiptDTO {
   items: ReceiptItemDTO[];
   totalItems: number;
   subtotalMinor: number;
+  grossTotalMinor?: number;
+  discountTotalMinor?: number;
   totalMinor: number;
+  discounts?: ReceiptDiscountDTO[];
   payment: {
     method: "CASH";
     amountMinor: number;
@@ -92,11 +105,16 @@ export function normalizeAndMergeItems(
 export function computeCheckoutFingerprint(
   mergedItems: CheckoutItemInput[],
   cashReceivedMinor: number,
+  expectedDiscountMinor?: number,
 ): string {
-  const canonical = JSON.stringify({
+  const base = JSON.stringify({
     items: mergedItems.map((i) => [i.productId, i.qty, i.expectedPriceMinor]),
     cashReceivedMinor,
   });
+  const canonical =
+    expectedDiscountMinor === undefined
+      ? base
+      : `${base}|v2|discount:${expectedDiscountMinor}`;
   return createHash("sha256").update(canonical).digest("hex");
 }
 
@@ -172,6 +190,7 @@ async function loadReceiptByRequestId(
     include: {
       items: { orderBy: { id: "asc" } },
       payment: true,
+      discounts: { orderBy: { id: "asc" } },
     },
   });
 
@@ -182,7 +201,12 @@ async function loadReceiptByRequestId(
   return {
     cashierId: sale.cashierId,
     requestFingerprint: sale.requestFingerprint,
-    receipt: mapSaleToReceiptDTO(sale, sale.items, sale.payment),
+    receipt: mapSaleToReceiptDTO(
+      sale,
+      sale.items,
+      sale.payment,
+      sale.discounts,
+    ),
   };
 }
 
@@ -195,6 +219,8 @@ export function mapSaleToReceiptDTO(
     currency: string;
     cashierNameSnapshot: string;
     storeSnapshot: unknown;
+    grossTotalMinor?: number | null;
+    discountTotalMinor?: number;
     totalMinor: number;
     voidedAt: Date | null;
     voidReason: string | null;
@@ -206,6 +232,7 @@ export function mapSaleToReceiptDTO(
     receivedMinor: number;
     changeMinor: number;
   },
+  discounts?: ReceiptDiscountDTO[],
 ): ReceiptDTO {
   const totalItems = items.reduce((sum, item) => sum + item.qty, 0);
 
@@ -226,10 +253,29 @@ export function mapSaleToReceiptDTO(
       unitPriceMinor: item.unitPriceMinor,
       qty: item.qty,
       lineTotalMinor: item.lineTotalMinor,
+      ...(item.discountMinor !== undefined
+        ? { discountMinor: item.discountMinor }
+        : {}),
+      ...(item.netLineTotalMinor !== undefined &&
+      item.netLineTotalMinor !== null
+        ? { netLineTotalMinor: item.netLineTotalMinor }
+        : {}),
     })),
     totalItems,
-    subtotalMinor: sale.totalMinor,
+    subtotalMinor: sale.grossTotalMinor ?? sale.totalMinor,
+    grossTotalMinor: sale.grossTotalMinor ?? sale.totalMinor,
+    discountTotalMinor: sale.discountTotalMinor ?? 0,
     totalMinor: sale.totalMinor,
+    ...(discounts
+      ? {
+          discounts: discounts.map((d) => ({
+            id: d.id,
+            promotionNameSnapshot: d.promotionNameSnapshot,
+            promotionType: d.promotionType,
+            discountMinor: d.discountMinor,
+          })),
+        }
+      : {}),
     payment: {
       method: payment.method,
       amountMinor: payment.amountMinor,
@@ -267,6 +313,7 @@ export async function checkoutSale(
   const fingerprint = computeCheckoutFingerprint(
     mergedItems,
     input.cashReceivedMinor,
+    input.expectedDiscountMinor,
   );
 
   for (let attempt = 1; attempt <= MAX_TX_RETRIES; attempt += 1) {
@@ -278,6 +325,7 @@ export async function checkoutSale(
           include: {
             items: { orderBy: { id: "asc" } },
             payment: true,
+            discounts: { orderBy: { id: "asc" } },
           },
         });
 
@@ -303,6 +351,7 @@ export async function checkoutSale(
             existingSale,
             existingSale.items,
             existingSale.payment,
+            existingSale.discounts,
           );
         }
 
@@ -346,13 +395,28 @@ export async function checkoutSale(
             priceMinor: true,
             stockQty: true,
             active: true,
+            isBundle: true,
+            bundleComponents: {
+              select: {
+                componentProductId: true,
+                qty: true,
+                componentProduct: {
+                  select: {
+                    id: true,
+                    sku: true,
+                    name: true,
+                    stockQty: true,
+                  },
+                },
+              },
+            },
           },
         });
 
         const productMap = new Map(products.map((p) => [p.id, p]));
 
         // 3. Validate product existence, active status, authoritative pricing, and integer totals
-        let totalMinor = 0;
+        let grossTotalMinor = 0;
         const preparedLines: Array<{
           productId: string;
           skuSnapshot: string;
@@ -361,7 +425,15 @@ export async function checkoutSale(
           unitPriceMinor: number;
           qty: number;
           lineTotalMinor: number;
+          bundleComponentsSnapshot?: Array<{
+            productId: string;
+            skuSnapshot: string;
+            nameSnapshot: string;
+            qty: number;
+          }>;
         }> = [];
+        const stockDecrementPlan = new Map<string, number>();
+        const stockProductNames = new Map<string, string>();
 
         for (const item of mergedItems) {
           const product = productMap.get(item.productId);
@@ -390,15 +462,58 @@ export async function checkoutSale(
             );
           }
 
-          totalMinor += lineTotalMinor;
+          grossTotalMinor += lineTotalMinor;
           if (
-            !Number.isSafeInteger(totalMinor) ||
-            totalMinor > MAX_SAFE_MINOR_INT32
+            !Number.isSafeInteger(grossTotalMinor) ||
+            grossTotalMinor > MAX_SAFE_MINOR_INT32
           ) {
             throw new AppError(
               "VALIDATION_ERROR",
               "Order total exceeds supported monetary limit.",
             );
+          }
+
+          let bundleComponentsSnapshot:
+            | Array<{
+                productId: string;
+                skuSnapshot: string;
+                nameSnapshot: string;
+                qty: number;
+              }>
+            | undefined;
+
+          if (product.isBundle) {
+            if (product.bundleComponents.length === 0) {
+              throw new AppError(
+                "CONFLICT",
+                `Bundle "${product.name}" has no components configured.`,
+              );
+            }
+
+            bundleComponentsSnapshot = product.bundleComponents.map((comp) => {
+              const componentQty = comp.qty * item.qty;
+              stockDecrementPlan.set(
+                comp.componentProductId,
+                (stockDecrementPlan.get(comp.componentProductId) ?? 0) +
+                  componentQty,
+              );
+              stockProductNames.set(
+                comp.componentProductId,
+                comp.componentProduct.name,
+              );
+              return {
+                productId: comp.componentProductId,
+                skuSnapshot: comp.componentProduct.sku,
+                nameSnapshot: comp.componentProduct.name,
+                qty: componentQty,
+              };
+            });
+          } else {
+            stockDecrementPlan.set(
+              product.id,
+              (stockDecrementPlan.get(product.id) ?? 0) + item.qty,
+            );
+            stockProductNames.set(product.id, product.name);
           }
 
           preparedLines.push({
@@ -409,8 +524,45 @@ export async function checkoutSale(
             unitPriceMinor: product.priceMinor,
             qty: item.qty,
             lineTotalMinor,
+            bundleComponentsSnapshot,
           });
         }
+
+        // 3b. Evaluate active promotions authoritatively inside the transaction
+        const activePromotions = await tx.promotion.findMany({
+          where: { active: true },
+        });
+        const pricing = evaluatePromotionsForCart(
+          preparedLines.map((line) => ({
+            productId: line.productId,
+            unitPriceMinor: line.unitPriceMinor,
+            qty: line.qty,
+          })),
+          activePromotions,
+          new Date(),
+        );
+
+        if (
+          input.expectedDiscountMinor !== undefined &&
+          input.expectedDiscountMinor !== pricing.discountTotalMinor
+        ) {
+          throw new AppError(
+            "PRICE_CHANGED",
+            "Promotion discount has changed. Please review the updated total and try again.",
+          );
+        }
+
+        if (
+          input.expectedDiscountMinor === undefined &&
+          pricing.discountTotalMinor > 0
+        ) {
+          throw new AppError(
+            "PRICE_CHANGED",
+            "A promotion applies to your cart. Please refresh and review the updated total.",
+          );
+        }
+
+        const totalMinor = pricing.netTotalMinor;
 
         if (input.cashReceivedMinor < totalMinor) {
           throw new AppError(
@@ -421,28 +573,31 @@ export async function checkoutSale(
 
         const changeMinor = input.cashReceivedMinor - totalMinor;
 
-        // 4. Conditional atomic stock decrement ordered by productId
-        for (const line of preparedLines) {
+        // 4. Conditional atomic stock decrement ordered by real productId
+        const sortedStockDecrements = [...stockDecrementPlan.entries()].sort(
+          ([a], [b]) => a.localeCompare(b),
+        );
+
+        for (const [productId, requiredQty] of sortedStockDecrements) {
           const updated = await tx.product.updateMany({
             where: {
-              id: line.productId,
-              active: true,
-              stockQty: { gte: line.qty },
+              id: productId,
+              stockQty: { gte: requiredQty },
             },
             data: {
-              stockQty: { decrement: line.qty },
+              stockQty: { decrement: requiredQty },
             },
           });
 
           if (updated.count !== 1) {
             throw new AppError(
               "OUT_OF_STOCK",
-              `Insufficient stock for "${line.nameSnapshot}".`,
+              `Insufficient stock for "${stockProductNames.get(productId) ?? productId}".`,
             );
           }
         }
 
-        // 5. Persist Sale, SaleItems, Payment, InventoryMovements, and AuditLog atomically
+        // 5. Persist Sale, SaleItems, SaleDiscounts, Payment, InventoryMovements, and AuditLog atomically
         const invoiceNo = generateInvoiceNo();
         const sale = await tx.sale.create({
           data: {
@@ -459,6 +614,8 @@ export async function checkoutSale(
             },
             status: "COMPLETED",
             currency,
+            grossTotalMinor: pricing.grossTotalMinor,
+            discountTotalMinor: pricing.discountTotalMinor,
             totalMinor,
             shiftId: openShift?.id ?? null,
           },
@@ -466,6 +623,9 @@ export async function checkoutSale(
 
         const createdItems: ReceiptItemDTO[] = [];
         for (const line of preparedLines) {
+          const lineDiscountMinor = pricing.lineDiscounts[line.productId] ?? 0;
+          const lineNetTotalMinor =
+            pricing.lineNetTotals[line.productId] ?? line.lineTotalMinor;
           const createdItem = await tx.saleItem.create({
             data: {
               saleId: sale.id,
@@ -476,19 +636,45 @@ export async function checkoutSale(
               unitPriceMinor: line.unitPriceMinor,
               qty: line.qty,
               lineTotalMinor: line.lineTotalMinor,
+              discountMinor: lineDiscountMinor,
+              netLineTotalMinor: lineNetTotalMinor,
+              ...(line.bundleComponentsSnapshot
+                ? {
+                    bundleComponentsSnapshot:
+                      line.bundleComponentsSnapshot as Prisma.InputJsonValue,
+                  }
+                : {}),
             },
           });
           createdItems.push(createdItem);
+        }
 
+        for (const [productId, requiredQty] of sortedStockDecrements) {
           await tx.inventoryMovement.create({
             data: {
-              productId: line.productId,
-              delta: -line.qty,
-              reason: "POS_SALE",
+              productId,
+              delta: -requiredQty,
+              reason: "SALE",
               saleId: sale.id,
               actorId: actor.id,
             },
           });
+        }
+
+        const createdDiscounts: ReceiptDiscountDTO[] = [];
+        for (const discount of pricing.appliedDiscounts) {
+          const createdDiscount = await tx.saleDiscount.create({
+            data: {
+              saleId: sale.id,
+              promotionId: discount.promotionId,
+              promotionNameSnapshot: discount.promotionNameSnapshot,
+              promotionType: discount.promotionType,
+              ruleVersion: discount.ruleVersion,
+              discountMinor: discount.discountMinor,
+              ruleSnapshot: discount.ruleSnapshot as Prisma.InputJsonValue,
+            },
+          });
+          createdDiscounts.push(createdDiscount);
         }
 
         const payment = await tx.payment.create({
@@ -509,13 +695,20 @@ export async function checkoutSale(
             entityId: sale.id,
             metadata: {
               invoiceNo: sale.invoiceNo,
+              grossTotalMinor: sale.grossTotalMinor,
+              discountTotalMinor: sale.discountTotalMinor,
               totalMinor: sale.totalMinor,
               itemCount: preparedLines.reduce((acc, l) => acc + l.qty, 0),
             },
           },
         });
 
-        return mapSaleToReceiptDTO(sale, createdItems, payment);
+        return mapSaleToReceiptDTO(
+          sale,
+          createdItems,
+          payment,
+          createdDiscounts,
+        );
       });
     } catch (err) {
       if (isRequestIdUniqueConflict(err)) {

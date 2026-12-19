@@ -39,6 +39,7 @@ describe("Product Units, Variants & Inventory Conversion integration", () => {
       TRUNCATE TABLE
         "AuditLog",
         "Payment",
+        "SaleDiscount",
         "SaleItem",
         "InventoryMovement",
         "Sale",
@@ -50,6 +51,8 @@ describe("Product Units, Variants & Inventory Conversion integration", () => {
         "Supplier",
         "StockConversion",
         "ConversionRule",
+        "BundleComponent",
+        "Promotion",
         "Product",
         "StoreSettings",
         "User"

@@ -42,6 +42,7 @@ describe("Suppliers & Stock Receiving integration", () => {
       TRUNCATE TABLE
         "AuditLog",
         "Payment",
+        "SaleDiscount",
         "SaleItem",
         "InventoryMovement",
         "Sale",
@@ -53,6 +54,8 @@ describe("Suppliers & Stock Receiving integration", () => {
         "Supplier",
         "StockConversion",
         "ConversionRule",
+        "BundleComponent",
+        "Promotion",
         "Product",
         "StoreSettings",
         "User"

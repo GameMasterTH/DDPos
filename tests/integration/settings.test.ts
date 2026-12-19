@@ -34,6 +34,7 @@ describe("StoreSettings management & currency lock integration", () => {
       TRUNCATE TABLE
         "AuditLog",
         "Payment",
+        "SaleDiscount",
         "SaleItem",
         "InventoryMovement",
         "Sale",
@@ -45,6 +46,8 @@ describe("StoreSettings management & currency lock integration", () => {
         "Supplier",
         "StockConversion",
         "ConversionRule",
+        "BundleComponent",
+        "Promotion",
         "Product",
         "StoreSettings",
         "User"

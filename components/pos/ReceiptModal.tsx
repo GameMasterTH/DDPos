@@ -159,15 +159,55 @@ export default function ReceiptModal({
             <span>{receipt.totalItems}</span>
           </div>
 
-          <div className="flex justify-between">
-            <span>Subtotal</span>
-            <span>{formatThb(receipt.subtotalMinor)}</span>
-          </div>
+          {(receipt.discountTotalMinor ?? 0) > 0 ? (
+            <>
+              <div className="flex justify-between">
+                <span>Gross Subtotal</span>
+                <span>
+                  {formatThb(receipt.grossTotalMinor ?? receipt.subtotalMinor)}
+                </span>
+              </div>
 
-          <div className="border-t pt-3 mt-3 flex justify-between text-2xl font-bold">
-            <span>Total</span>
-            <span>{formatThb(receipt.totalMinor)}</span>
-          </div>
+              {(receipt.discounts?.length ?? 0) > 0 ? (
+                receipt.discounts!.map((discount) => (
+                  <div
+                    key={discount.id}
+                    className="flex justify-between gap-4 text-sm text-green-700">
+                    <span className="break-words">
+                      {discount.promotionNameSnapshot}
+                    </span>
+                    <span className="shrink-0 font-medium">
+                      -{formatThb(discount.discountMinor)}
+                    </span>
+                  </div>
+                ))
+              ) : (
+                <div className="flex justify-between text-sm text-green-700">
+                  <span>Discount</span>
+                  <span className="font-medium">
+                    -{formatThb(receipt.discountTotalMinor ?? 0)}
+                  </span>
+                </div>
+              )}
+
+              <div className="border-t pt-3 mt-3 flex justify-between text-2xl font-bold">
+                <span>Net Total</span>
+                <span>{formatThb(receipt.totalMinor)}</span>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="flex justify-between">
+                <span>Subtotal</span>
+                <span>{formatThb(receipt.subtotalMinor)}</span>
+              </div>
+
+              <div className="border-t pt-3 mt-3 flex justify-between text-2xl font-bold">
+                <span>Total</span>
+                <span>{formatThb(receipt.totalMinor)}</span>
+              </div>
+            </>
+          )}
 
           <div className="flex justify-between text-sm text-gray-700 pt-2">
             <span>Cash Received</span>

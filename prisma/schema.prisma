@@ -37,6 +37,11 @@ enum StockReceiptStatus {
   CANCELLED
 }
 
+enum PromotionType {
+  BUY_X_GET_Y
+  PERCENT_DISCOUNT
+}
+
 model User {
   id           String   @id @default(cuid())
   username     String   @unique
@@ -82,17 +87,21 @@ model Product {
   unitName          String   @default("pcs")
   variantGroup      String?
   lowStockThreshold Int      @default(5)
+  isBundle          Boolean  @default(false)
   active            Boolean  @default(true)
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
-  inventoryMovements      InventoryMovement[]
-  saleItems               SaleItem[]
-  stockReceiptItems       StockReceiptItem[]
-  sourceConversionRules   ConversionRule[]    @relation("ConversionRuleSource")
-  targetConversionRules   ConversionRule[]    @relation("ConversionRuleTarget")
-  sourceStockConversions  StockConversion[]   @relation("StockConversionSource")
-  targetStockConversions  StockConversion[]   @relation("StockConversionTarget")
+  inventoryMovements     InventoryMovement[]
+  saleItems              SaleItem[]
+  stockReceiptItems      StockReceiptItem[]
+  sourceConversionRules  ConversionRule[]    @relation("ConversionRuleSource")
+  targetConversionRules  ConversionRule[]    @relation("ConversionRuleTarget")
+  sourceStockConversions StockConversion[]   @relation("StockConversionSource")
+  targetStockConversions StockConversion[]   @relation("StockConversionTarget")
+  promotions             Promotion[]
+  bundleComponents       BundleComponent[]   @relation("BundleParent")
+  includedInBundles      BundleComponent[]   @relation("BundleComponentItem")
 
   @@index([active, name])
   @@index([category])
@@ -126,6 +135,8 @@ model Sale {
   storeSnapshot       Json
   status              SaleStatus @default(COMPLETED)
   currency            String     @default("THB")
+  grossTotalMinor     Int?
+  discountTotalMinor  Int        @default(0)
   totalMinor          Int
   createdAt           DateTime   @default(now())
   voidedAt            DateTime?
@@ -141,6 +152,7 @@ model Sale {
   items              SaleItem[]
   payment            Payment?
   inventoryMovements InventoryMovement[]
+  discounts          SaleDiscount[]
 
   @@index([createdAt, status])
   @@index([cashierId, createdAt])
@@ -197,9 +209,12 @@ model SaleItem {
   skuSnapshot      String
   nameSnapshot     String
   unitNameSnapshot String @default("pcs")
-  unitPriceMinor   Int
-  qty            Int
-  lineTotalMinor Int
+  unitPriceMinor           Int
+  qty                      Int
+  lineTotalMinor           Int
+  discountMinor            Int   @default(0)
+  netLineTotalMinor        Int?
+  bundleComponentsSnapshot Json?
 
   @@index([saleId])
   @@index([productId])
@@ -332,4 +347,54 @@ model StockConversion {
   @@index([createdAt])
   @@index([sourceProductId])
   @@index([targetProductId])
+}
+
+model Promotion {
+  id              String        @id @default(cuid())
+  name            String
+  type            PromotionType @default(BUY_X_GET_Y)
+  productId       String?
+  product         Product?      @relation(fields: [productId], references: [id], onDelete: Restrict)
+  buyQty          Int?
+  freeQty         Int?
+  discountBps     Int?
+  maxApplications Int?
+  version         Int           @default(1)
+  active          Boolean       @default(true)
+  startsAt        DateTime?
+  endsAt          DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  saleDiscounts SaleDiscount[]
+
+  @@index([active, productId])
+}
+
+model SaleDiscount {
+  id                    String        @id @default(cuid())
+  saleId                String
+  sale                  Sale          @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  promotionId           String?
+  promotion             Promotion?    @relation(fields: [promotionId], references: [id], onDelete: SetNull)
+  promotionNameSnapshot String
+  promotionType         PromotionType
+  ruleVersion           Int
+  discountMinor         Int
+  ruleSnapshot          Json
+  createdAt             DateTime      @default(now())
+
+  @@index([saleId])
+}
+
+model BundleComponent {
+  id                 String  @id @default(cuid())
+  bundleProductId    String
+  bundleProduct      Product @relation("BundleParent", fields: [bundleProductId], references: [id], onDelete: Cascade)
+  componentProductId String
+  componentProduct   Product @relation("BundleComponentItem", fields: [componentProductId], references: [id], onDelete: Restrict)
+  qty                Int
+
+  @@unique([bundleProductId, componentProductId])
+  @@index([componentProductId])
 }

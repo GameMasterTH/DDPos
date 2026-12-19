@@ -188,6 +188,7 @@ export async function getSaleReceipt(
     include: {
       items: { orderBy: { id: "asc" } },
       payment: true,
+      discounts: { orderBy: { id: "asc" } },
     },
   });
 
@@ -205,7 +206,7 @@ export async function getSaleReceipt(
     );
   }
 
-  return mapSaleToReceiptDTO(sale, sale.items, sale.payment);
+  return mapSaleToReceiptDTO(sale, sale.items, sale.payment, sale.discounts);
 }
 
 export async function voidSale(
@@ -295,6 +296,7 @@ export async function voidSale(
       include: {
         items: { orderBy: { productId: "asc" } },
         payment: true,
+        discounts: { orderBy: { id: "asc" } },
       },
     });
 
@@ -302,17 +304,51 @@ export async function voidSale(
       throw new AppError("INTERNAL_ERROR", "Sale payment record is missing.");
     }
 
-    // Reverse stock in deterministic productId order and record InventoryMovement per item
+    // Reverse stock in deterministic real productId order (bundle components instead of virtual bundle SKU)
+    const stockRestorePlan = new Map<string, number>();
     for (const item of sale.items) {
+      const snapshotEntries = Array.isArray(item.bundleComponentsSnapshot)
+        ? item.bundleComponentsSnapshot.filter(
+            (entry): entry is { productId: string; qty: number } =>
+              Boolean(entry) &&
+              typeof entry === "object" &&
+              typeof (entry as { productId?: unknown }).productId === "string" &&
+              (entry as { productId: string }).productId.length > 0 &&
+              typeof (entry as { qty?: unknown }).qty === "number" &&
+              Number.isInteger((entry as { qty: number }).qty) &&
+              (entry as { qty: number }).qty > 0,
+          )
+        : [];
+
+      if (snapshotEntries.length > 0) {
+        for (const comp of snapshotEntries) {
+          stockRestorePlan.set(
+            comp.productId,
+            (stockRestorePlan.get(comp.productId) ?? 0) + comp.qty,
+          );
+        }
+      } else {
+        stockRestorePlan.set(
+          item.productId,
+          (stockRestorePlan.get(item.productId) ?? 0) + item.qty,
+        );
+      }
+    }
+
+    const sortedRestores = [...stockRestorePlan.entries()].sort(([a], [b]) =>
+      a.localeCompare(b),
+    );
+
+    for (const [productId, restoreQty] of sortedRestores) {
       await tx.product.update({
-        where: { id: item.productId },
-        data: { stockQty: { increment: item.qty } },
+        where: { id: productId },
+        data: { stockQty: { increment: restoreQty } },
       });
 
       await tx.inventoryMovement.create({
         data: {
-          productId: item.productId,
-          delta: item.qty,
+          productId,
+          delta: restoreQty,
           reason: `SALE_VOID_REVERSAL: ${input.reason}`,
           saleId: sale.id,
           actorId: actor.id,
@@ -337,7 +373,7 @@ export async function voidSale(
     });
 
     const itemsById = [...sale.items].sort((a, b) => a.id.localeCompare(b.id));
-    return mapSaleToReceiptDTO(sale, itemsById, sale.payment);
+    return mapSaleToReceiptDTO(sale, itemsById, sale.payment, sale.discounts);
   });
 }
 

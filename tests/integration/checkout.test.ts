@@ -30,6 +30,7 @@ describe("Atomic POS Checkout & Immutable Receipt integration", () => {
       TRUNCATE TABLE
         "AuditLog",
         "Payment",
+        "SaleDiscount",
         "SaleItem",
         "InventoryMovement",
         "Sale",
@@ -41,6 +42,8 @@ describe("Atomic POS Checkout & Immutable Receipt integration", () => {
         "Supplier",
         "StockConversion",
         "ConversionRule",
+        "BundleComponent",
+        "Promotion",
         "Product",
         "StoreSettings",
         "User"

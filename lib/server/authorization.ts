@@ -18,7 +18,8 @@ export type Permission =
   | "reports:view"
   | "reports:export"
   | "settings:manage"
-  | "users:manage";
+  | "users:manage"
+  | "promotions:manage";
 
 const ROLE_PERMISSIONS: Record<UserRole, ReadonlySet<Permission>> = {
   MANAGER: new Set<Permission>([
@@ -38,6 +39,7 @@ const ROLE_PERMISSIONS: Record<UserRole, ReadonlySet<Permission>> = {
     "reports:export",
     "settings:manage",
     "users:manage",
+    "promotions:manage",
   ]),
   CASHIER: new Set<Permission>([
     "pos:sell",

@@ -26,6 +26,7 @@ describe("PostgreSQL schema, constraints, and persistence", () => {
       TRUNCATE TABLE
         "AuditLog",
         "Payment",
+        "SaleDiscount",
         "SaleItem",
         "InventoryMovement",
         "Sale",
@@ -37,6 +38,8 @@ describe("PostgreSQL schema, constraints, and persistence", () => {
         "Supplier",
         "StockConversion",
         "ConversionRule",
+        "BundleComponent",
+        "Promotion",
         "Product",
         "StoreSettings",
         "User"

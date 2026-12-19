@@ -30,6 +30,12 @@ export const checkoutSchema = z.object({
     .int("Cash received must be an integer in satang")
     .min(0, "Cash received cannot be negative")
     .max(MAX_SAFE_MINOR_INT32, "Cash received exceeds supported limit"),
+  expectedDiscountMinor: z
+    .number()
+    .int("Expected discount must be an integer in satang")
+    .min(0, "Expected discount cannot be negative")
+    .max(MAX_SAFE_MINOR_INT32, "Expected discount exceeds supported limit")
+    .optional(),
 });
 
 export type CheckoutItemInput = z.infer<typeof checkoutItemSchema>;

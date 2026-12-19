@@ -9,6 +9,10 @@ import {
   listActiveProductsForPosAction,
   lookupPosProductBySkuAction,
 } from "@/modules/products/actions";
+import {
+  evaluatePromotionsForCart,
+  type PromotionRuleInput,
+} from "@/modules/promotions/engine";
 import { checkoutSaleAction } from "@/modules/sales/actions";
 import type { ReceiptDTO } from "@/modules/sales/service";
 import ReceiptModal from "./ReceiptModal";
@@ -36,6 +40,7 @@ type CheckoutHandler = (input: {
     expectedPriceMinor: number;
   }>;
   cashReceivedMinor: number;
+  expectedDiscountMinor?: number;
 }) => Promise<ActionResult<ReceiptDTO>>;
 
 interface PosClientProps {
@@ -43,6 +48,7 @@ interface PosClientProps {
   cashierName?: string;
   openShift?: { id: string; openedAt: string; openingCashMinor: number } | null;
   userRole?: "MANAGER" | "CASHIER";
+  activePromotions?: PromotionRuleInput[];
   onCheckout?: CheckoutHandler;
   onLookupSku?: (sku: string) => Promise<ActionResult<PosProduct>>;
   onRefreshProducts?: () => Promise<ActionResult<PosProduct[]>>;
@@ -101,6 +107,7 @@ export default function PosClient({
   initialProducts,
   openShift,
   userRole,
+  activePromotions = [],
   onCheckout = checkoutSaleAction,
   onLookupSku = lookupPosProductBySkuAction,
   onRefreshProducts = listActiveProductsForPosAction,
@@ -335,12 +342,22 @@ export default function PosClient({
     setIsClearConfirmOpen(false);
   };
 
-  const totalMinor = cart.reduce(
-    (sum, item) => sum + item.priceMinor * item.quantity,
-    0,
+  const pricing = useMemo(
+    () =>
+      evaluatePromotionsForCart(
+        cart.map((item) => ({
+          productId: item.id,
+          unitPriceMinor: item.priceMinor,
+          qty: item.quantity,
+        })),
+        activePromotions,
+      ),
+    [cart, activePromotions],
   );
+
+  const totalMinor = pricing.netTotalMinor;
   const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
-  const subtotalMinor = totalMinor;
+  const subtotalMinor = pricing.grossTotalMinor;
 
   const parsedCashMinor = cashInput.trim() ? parseBahtToMinor(cashInput) : null;
   const changePreviewMinor =
@@ -382,6 +399,9 @@ export default function PosClient({
         expectedPriceMinor: item.priceMinor,
       })),
       cashReceivedMinor: parsedCashMinor,
+      ...(pricing.discountTotalMinor > 0
+        ? { expectedDiscountMinor: pricing.discountTotalMinor }
+        : {}),
     };
 
     startTransition(async () => {
@@ -692,8 +712,17 @@ export default function PosClient({
               <span>{formatThb(subtotalMinor)}</span>
             </div>
 
+            {pricing.discountTotalMinor > 0 && (
+              <div className="flex justify-between text-sm text-green-700">
+                <span>Discount</span>
+                <span className="font-medium">
+                  -{formatThb(pricing.discountTotalMinor)}
+                </span>
+              </div>
+            )}
+
             <div className="border-t pt-3 mt-3 flex justify-between text-2xl font-bold">
-              <span>Total</span>
+              <span>{pricing.discountTotalMinor > 0 ? "Net Total" : "Total"}</span>
               <span>{formatThb(totalMinor)}</span>
             </div>
           </div>
