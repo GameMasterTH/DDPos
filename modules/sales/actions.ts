@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireActionPermission } from "@/lib/server/auth";
 import { db } from "@/lib/server/db";
 import { toActionError, type ActionResult } from "@/lib/server/errors";
+import { getSaleReceipt, voidSale } from "./queries";
 import { checkoutSale, type ReceiptDTO } from "./service";
 
 export async function checkoutSaleAction(input: {
@@ -22,6 +23,36 @@ export async function checkoutSaleAction(input: {
     revalidatePath("/products");
     revalidatePath("/transactions");
     revalidatePath("/dashboard");
+    return { ok: true, data: receipt };
+  } catch (err) {
+    return toActionError(err);
+  }
+}
+
+export async function getSaleReceiptAction(
+  saleId: string,
+): Promise<ActionResult<ReceiptDTO>> {
+  try {
+    const session = await requireActionPermission("transactions:view_own");
+    const receipt = await getSaleReceipt(db, session.user, saleId);
+    return { ok: true, data: receipt };
+  } catch (err) {
+    return toActionError(err);
+  }
+}
+
+export async function voidSaleAction(input: {
+  saleId: string;
+  reason: string;
+  refundConfirmed: boolean;
+}): Promise<ActionResult<ReceiptDTO>> {
+  try {
+    const session = await requireActionPermission("transactions:void");
+    const receipt = await voidSale(db, session.user, input);
+    revalidatePath("/transactions");
+    revalidatePath("/dashboard");
+    revalidatePath("/products");
+    revalidatePath("/pos");
     return { ok: true, data: receipt };
   } catch (err) {
     return toActionError(err);

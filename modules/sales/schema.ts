@@ -34,3 +34,37 @@ export const checkoutSchema = z.object({
 
 export type CheckoutItemInput = z.infer<typeof checkoutItemSchema>;
 export type CheckoutInput = z.infer<typeof checkoutSchema>;
+
+const dateOnlySchema = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be in YYYY-MM-DD format")
+  .optional()
+  .or(z.literal(""));
+
+export const listSalesQuerySchema = z.object({
+  invoice: z.string().trim().max(100).default(""),
+  status: z.enum(["all", "COMPLETED", "VOIDED"]).default("all"),
+  fromDate: dateOnlySchema.default(""),
+  toDate: dateOnlySchema.default(""),
+  page: z.number().int().min(1).default(1),
+  pageSize: z.number().int().min(1).max(100).default(20),
+});
+
+export const voidSaleSchema = z.object({
+  saleId: z.string().trim().min(1, "Sale ID is required"),
+  reason: z
+    .string()
+    .trim()
+    .min(3, "Void reason must be at least 3 characters")
+    .max(300, "Void reason must be at most 300 characters"),
+  refundConfirmed: z
+    .boolean()
+    .refine(
+      (val) => val === true,
+      "You must confirm that the cash refund has been handled.",
+    ),
+});
+
+export type ListSalesQuery = z.input<typeof listSalesQuerySchema>;
+export type VoidSaleInput = z.input<typeof voidSaleSchema>;
