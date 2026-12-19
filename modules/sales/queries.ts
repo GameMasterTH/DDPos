@@ -234,6 +234,33 @@ export async function voidSale(
   return prisma.$transaction(async (tx) => {
     const now = new Date();
 
+    const existingSale = await tx.sale.findUnique({
+      where: { id: input.saleId },
+      select: { id: true, status: true, cashierId: true },
+    });
+
+    if (!existingSale) {
+      throw new AppError("NOT_FOUND", "Sale not found.");
+    }
+
+    if (existingSale.status !== "COMPLETED") {
+      throw new AppError("CONFLICT", "This sale has already been voided.");
+    }
+
+    let activeShift = await tx.shift.findFirst({
+      where: { cashierId: actor.id, status: "OPEN" },
+      select: { id: true },
+    });
+
+    if (!activeShift && existingSale.cashierId !== actor.id) {
+      activeShift = await tx.shift.findFirst({
+        where: { cashierId: existingSale.cashierId, status: "OPEN" },
+        select: { id: true },
+      });
+    }
+
+    const voidedInShiftId = activeShift?.id ?? null;
+
     // Atomic single-void guard: only transitions COMPLETED -> VOIDED once
     const updated = await tx.sale.updateMany({
       where: {
@@ -246,6 +273,7 @@ export async function voidSale(
         voidedById: actor.id,
         voidReason: input.reason,
         refundConfirmedAt: now,
+        voidedInShiftId,
       },
     });
 
@@ -303,6 +331,7 @@ export async function voidSale(
           totalMinor: sale.totalMinor,
           reason: input.reason,
           refundConfirmed: true,
+          voidedInShiftId,
         },
       },
     });

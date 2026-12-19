@@ -43,6 +43,8 @@ describe("Transactions, Void Workflow & Dashboard integration", () => {
         "SaleItem",
         "InventoryMovement",
         "Sale",
+        "CashMovement",
+        "Shift",
         "Session",
         "Product",
         "StoreSettings",
@@ -80,6 +82,16 @@ describe("Transactions, Void Workflow & Dashboard integration", () => {
     });
     cashier1Actor = { id: c1.id, username: c1.username, role: c1.role };
 
+    await prisma.shift.create({
+      data: {
+        cashierId: c1.id,
+        cashierNameSnapshot: c1.username,
+        status: "OPEN",
+        openRequestId: `tx-open-${c1.id}`,
+        openingCashMinor: 100000,
+      },
+    });
+
     const c2 = await prisma.user.create({
       data: {
         username: "cashier2",
@@ -88,6 +100,16 @@ describe("Transactions, Void Workflow & Dashboard integration", () => {
       },
     });
     cashier2Actor = { id: c2.id, username: c2.username, role: c2.role };
+
+    await prisma.shift.create({
+      data: {
+        cashierId: c2.id,
+        cashierNameSnapshot: c2.username,
+        status: "OPEN",
+        openRequestId: `tx-open-${c2.id}`,
+        openingCashMinor: 100000,
+      },
+    });
   });
 
   it("scopes cashiers to their own sales, blocks cashier void/dashboard, and keeps reprints immutable", async () => {

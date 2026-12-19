@@ -37,6 +37,8 @@ describe("StoreSettings management & currency lock integration", () => {
         "SaleItem",
         "InventoryMovement",
         "Sale",
+        "CashMovement",
+        "Shift",
         "Session",
         "Product",
         "StoreSettings",
@@ -61,6 +63,16 @@ describe("StoreSettings management & currency lock integration", () => {
       },
     });
     cashierActor = { id: csh.id, username: csh.username, role: csh.role };
+
+    await prisma.shift.create({
+      data: {
+        cashierId: csh.id,
+        cashierNameSnapshot: csh.username,
+        status: "OPEN",
+        openRequestId: `settings-open-${csh.id}`,
+        openingCashMinor: 100000,
+      },
+    });
   });
 
   it("allows managers to update store settings, rejects cashiers and invalid timezones, and locks currency after first sale", async () => {

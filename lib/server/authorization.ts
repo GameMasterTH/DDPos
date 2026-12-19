@@ -4,6 +4,9 @@ import type { AuthUser } from "./session";
 
 export type Permission =
   | "pos:sell"
+  | "shifts:manage_own"
+  | "shifts:view_all"
+  | "shifts:override"
   | "transactions:view_own"
   | "transactions:view_all"
   | "transactions:void"
@@ -17,6 +20,9 @@ export type Permission =
 const ROLE_PERMISSIONS: Record<UserRole, ReadonlySet<Permission>> = {
   MANAGER: new Set<Permission>([
     "pos:sell",
+    "shifts:manage_own",
+    "shifts:view_all",
+    "shifts:override",
     "transactions:view_own",
     "transactions:view_all",
     "transactions:void",
@@ -29,6 +35,7 @@ const ROLE_PERMISSIONS: Record<UserRole, ReadonlySet<Permission>> = {
   ]),
   CASHIER: new Set<Permission>([
     "pos:sell",
+    "shifts:manage_own",
     "transactions:view_own",
     "products:read",
   ]),

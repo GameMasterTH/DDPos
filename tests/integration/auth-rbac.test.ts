@@ -46,6 +46,8 @@ describe("Custom Session Auth & RBAC integration", () => {
         "SaleItem",
         "InventoryMovement",
         "Sale",
+        "CashMovement",
+        "Shift",
         "Session",
         "Product",
         "StoreSettings",

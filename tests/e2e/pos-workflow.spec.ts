@@ -18,6 +18,8 @@ test.beforeEach(async () => {
         "SaleItem",
         "InventoryMovement",
         "Sale",
+        "CashMovement",
+        "Shift",
         "Session",
         "Product",
         "StoreSettings",
@@ -110,6 +112,15 @@ test("healthcheck, manager setup, cashier RBAC, atomic POS checkout, persistence
   await page.goto("/products");
   await expect(page).toHaveURL(/\/pos$/);
 
+  // 7b. Cashier opens a shift in /shifts before checkout
+  await page.getByRole("link", { name: "Shifts" }).click();
+  await expect(page).toHaveURL(/\/shifts$/);
+  await page.getByLabel(/Starting Cash/i).fill("1000");
+  await page.getByRole("button", { name: "Open Shift" }).click();
+  await expect(page.getByText("OPEN").first()).toBeVisible();
+  await page.getByRole("link", { name: "POS" }).click();
+  await expect(page).toHaveURL(/\/pos$/);
+
   // 8. Cashier adds product, enters cash received ฿200, and checks out
   await page.getByText("E2E Pandan Cake").click();
   await page.getByLabel("Cash Received (THB ฿)").fill("200");
@@ -143,12 +154,22 @@ test("POS category chips, Enter SKU lookup, low-stock guard, clear cart confirm,
   const setupHandle = createCliDb(TEST_DB_URL);
   let cakeProductId = "";
   try {
-    await setupHandle.prisma.user.create({
+    const posCashier = await setupHandle.prisma.user.create({
       data: {
         username: "e2e_pos_cashier",
         passwordHash: await hashPassword("CashierPass123!"),
         role: "CASHIER",
         active: true,
+      },
+    });
+
+    await setupHandle.prisma.shift.create({
+      data: {
+        cashierId: posCashier.id,
+        cashierNameSnapshot: posCashier.username,
+        status: "OPEN",
+        openRequestId: `e2e-pos-open-${posCashier.id}`,
+        openingCashMinor: 100000,
       },
     });
 
@@ -284,4 +305,83 @@ test("POS category chips, Enter SKU lookup, low-stock guard, clear cart confirm,
   await expect(receipt).toContainText("฿175.00");
   await expect(receipt).toContainText("฿200.00");
   await expect(receipt).toContainText("฿25.00");
+});
+
+test("cashier shift lifecycle: open shift, cash in, POS sale, and close shift with exact reconciliation", async ({
+  page,
+}) => {
+  const setupHandle = createCliDb(TEST_DB_URL);
+  try {
+    await setupHandle.prisma.user.create({
+      data: {
+        username: "e2e_shift_cashier",
+        passwordHash: await hashPassword("CashierPass123!"),
+        role: "CASHIER",
+        active: true,
+      },
+    });
+
+    await setupHandle.prisma.product.create({
+      data: {
+        sku: "MC-SHIFT-1",
+        name: "Shift Reconciliation Cake",
+        category: "Cake",
+        priceMinor: 15000,
+        stockQty: 5,
+        active: true,
+      },
+    });
+  } finally {
+    await setupHandle.close();
+  }
+
+  // 1. Log in as cashier -> /pos
+  await page.goto("/login");
+  await page.getByLabel("Username").fill("e2e_shift_cashier");
+  await page.getByLabel("Password").fill("CashierPass123!");
+  await page.getByRole("button", { name: "Sign In" }).click();
+  await expect(page).toHaveURL(/\/pos$/);
+
+  // 2. Navigate to /shifts and open a shift with starting cash 1000.00
+  await page.getByRole("link", { name: "Shifts" }).click();
+  await expect(page).toHaveURL(/\/shifts$/);
+  await page.getByLabel(/Starting Cash/i).fill("1000.00");
+  await page.getByRole("button", { name: "Open Shift" }).click();
+  await expect(page.getByText("OPEN").first()).toBeVisible();
+
+  // 3. Record Cash In 200.00 with reason "Change coins"
+  const movementType = page.getByLabel(/Type/i);
+  if ((await movementType.count()) > 0) {
+    await movementType.selectOption("CASH_IN");
+  }
+  await page.getByLabel(/Amount/i).fill("200.00");
+  await page.getByLabel(/Reason/i).fill("Change coins");
+  await page.getByRole("button", { name: "Record Cash Movement" }).click();
+  await expect(page.getByText("Change coins")).toBeVisible();
+
+  // 4. Complete a POS sale for 150.00
+  await page.getByRole("link", { name: "POS" }).click();
+  await expect(page).toHaveURL(/\/pos$/);
+  await page.getByText("Shift Reconciliation Cake").click();
+  await page.getByLabel("Cash Received (THB ฿)").fill("150");
+  await page.getByRole("button", { name: "Checkout" }).click();
+  const receipt = page.locator("#receipt");
+  await expect(receipt).toBeVisible();
+  await expect(receipt).toContainText("฿150.00");
+  await receipt.getByRole("button", { name: "Close" }).click();
+
+  // 5. Return to /shifts, verify Expected Cash is ฿1,350.00, and close shift
+  await page.getByRole("link", { name: "Shifts" }).click();
+  await expect(page).toHaveURL(/\/shifts$/);
+  await expect(page.getByText("฿1,350.00").first()).toBeVisible();
+
+  await page.getByLabel(/Counted Cash/i).fill("1350.00");
+  await page.getByRole("button", { name: "Close Shift" }).click();
+  const confirmDialog = page.getByRole("dialog");
+  await expect(confirmDialog).toBeVisible();
+  await confirmDialog.getByRole("button", { name: "Confirm Close" }).click();
+
+  // 6. Verify shift is CLOSED with difference ฿0.00
+  await expect(page.getByText("CLOSED").first()).toBeVisible();
+  await expect(page.getByText("฿0.00").first()).toBeVisible();
 });

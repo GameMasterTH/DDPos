@@ -21,6 +21,16 @@ enum PaymentMethod {
   CASH
 }
 
+enum ShiftStatus {
+  OPEN
+  CLOSED
+}
+
+enum CashMovementType {
+  CASH_IN
+  CASH_OUT
+}
+
 model User {
   id           String   @id @default(cuid())
   username     String   @unique
@@ -35,6 +45,9 @@ model User {
   voidedSales        Sale[]              @relation("SaleVoidedBy")
   inventoryMovements InventoryMovement[]
   auditLogs          AuditLog[]
+  cashierShifts      Shift[]             @relation("ShiftCashier")
+  closedShifts       Shift[]             @relation("ShiftClosedBy")
+  cashMovements      CashMovement[]
 }
 
 model Session {
@@ -102,6 +115,10 @@ model Sale {
   voidedBy            User?      @relation("SaleVoidedBy", fields: [voidedById], references: [id], onDelete: Restrict)
   voidReason          String?
   refundConfirmedAt   DateTime?
+  shiftId             String?
+  shift               Shift?     @relation("SaleShift", fields: [shiftId], references: [id], onDelete: Restrict)
+  voidedInShiftId     String?
+  voidedInShift       Shift?     @relation("SaleVoidedInShift", fields: [voidedInShiftId], references: [id], onDelete: Restrict)
 
   items              SaleItem[]
   payment            Payment?
@@ -109,6 +126,48 @@ model Sale {
 
   @@index([createdAt, status])
   @@index([cashierId, createdAt])
+  @@index([shiftId])
+  @@index([voidedInShiftId])
+}
+
+model Shift {
+  id                  String      @id @default(cuid())
+  cashierId           String
+  cashier             User        @relation("ShiftCashier", fields: [cashierId], references: [id], onDelete: Restrict)
+  cashierNameSnapshot String
+  status              ShiftStatus @default(OPEN)
+  openRequestId       String      @unique
+  closeRequestId      String?     @unique
+  openingCashMinor    Int
+  openedAt            DateTime    @default(now())
+  closedAt            DateTime?
+  closedById          String?
+  closedBy            User?       @relation("ShiftClosedBy", fields: [closedById], references: [id], onDelete: Restrict)
+  countedCashMinor    Int?
+  expectedCashMinor   Int?
+  differenceMinor     Int?
+  closeNote           String?
+
+  sales         Sale[]         @relation("SaleShift")
+  voidedSales   Sale[]         @relation("SaleVoidedInShift")
+  cashMovements CashMovement[]
+
+  @@index([cashierId, status])
+  @@index([openedAt])
+}
+
+model CashMovement {
+  id          String           @id @default(cuid())
+  shiftId     String
+  shift       Shift            @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+  type        CashMovementType
+  amountMinor Int
+  reason      String
+  actorId     String
+  actor       User             @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  createdAt   DateTime         @default(now())
+
+  @@index([shiftId, createdAt])
 }
 
 model SaleItem {

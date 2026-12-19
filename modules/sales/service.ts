@@ -304,6 +304,19 @@ export async function checkoutSale(
           );
         }
 
+        // 1b. Require an open shift for CASHIER; attach open shift if present for MANAGER
+        const openShift = await tx.shift.findFirst({
+          where: { cashierId: actor.id, status: "OPEN" },
+          select: { id: true },
+        });
+
+        if (actor.role === "CASHIER" && !openShift) {
+          throw new AppError(
+            "CONFLICT",
+            "Please open a shift before checking out.",
+          );
+        }
+
         // 2. Load store snapshot & authoritative products
         const storeSettings = await tx.storeSettings.findUnique({
           where: { id: "default" },
@@ -442,6 +455,7 @@ export async function checkoutSale(
             status: "COMPLETED",
             currency,
             totalMinor,
+            shiftId: openShift?.id ?? null,
           },
         });
 

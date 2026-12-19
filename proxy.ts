@@ -6,6 +6,7 @@ const PROTECTED_PREFIXES = [
   "/dashboard",
   "/products",
   "/pos",
+  "/shifts",
   "/transactions",
   "/settings",
 ];

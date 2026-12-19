@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { formatThb, minorToBahtInput, parseBahtToMinor } from "@/lib/currency";
 import type { ActionResult } from "@/lib/server/errors";
@@ -38,6 +39,8 @@ type CheckoutHandler = (input: {
 interface PosClientProps {
   initialProducts: PosProduct[];
   cashierName?: string;
+  openShift?: { id: string; openedAt: string; openingCashMinor: number } | null;
+  userRole?: "MANAGER" | "CASHIER";
   onCheckout?: CheckoutHandler;
   onLookupSku?: (sku: string) => Promise<ActionResult<PosProduct>>;
   onRefreshProducts?: () => Promise<ActionResult<PosProduct[]>>;
@@ -92,10 +95,13 @@ function reconcileCartWithProducts(
 
 export default function PosClient({
   initialProducts,
+  openShift,
+  userRole,
   onCheckout = checkoutSaleAction,
   onLookupSku = lookupPosProductBySkuAction,
   onRefreshProducts = listActiveProductsForPosAction,
 }: PosClientProps) {
+  const cashierShiftMissing = userRole === "CASHIER" && openShift === null;
   const router = useRouter();
   const [products, setProducts] = useState<PosProduct[]>(initialProducts);
   const [prevInitialProducts, setPrevInitialProducts] =
@@ -339,7 +345,7 @@ export default function PosClient({
       : null;
 
   const handleCheckout = () => {
-    if (isPending) return;
+    if (isPending || cashierShiftMissing) return;
     setErrorMessage(null);
 
     if (cart.length === 0) {
@@ -446,6 +452,42 @@ export default function PosClient({
           Create transactions and manage sales
         </p>
       </div>
+
+      {(openShift || userRole === "CASHIER") && (
+        <div className="mb-6">
+          {openShift ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="inline-flex items-center rounded-full bg-green-600 px-2.5 py-0.5 text-xs font-semibold text-white">
+                  Shift Open
+                </span>
+                <span>
+                  Opening Cash:{" "}
+                  <strong>{formatThb(openShift.openingCashMinor)}</strong>
+                </span>
+              </div>
+              <Link
+                href="/shifts"
+                className="font-medium text-green-800 underline hover:text-green-950">
+                Manage Shift
+              </Link>
+            </div>
+          ) : cashierShiftMissing ? (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              <p className="font-medium">
+                No open shift. Please open a shift before checking out.
+              </p>
+              <Link
+                href="/shifts"
+                className="inline-flex items-center rounded-lg bg-amber-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-amber-700 transition">
+                Open Shift
+              </Link>
+            </div>
+          ) : null}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Product List */}
@@ -709,7 +751,7 @@ export default function PosClient({
           <div className="space-y-3 mt-5">
             <button
               type="button"
-              disabled={isPending || cart.length === 0}
+              disabled={isPending || cart.length === 0 || cashierShiftMissing}
               onClick={handleCheckout}
               className="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 text-white py-3 min-h-[44px] rounded-lg font-medium transition cursor-pointer disabled:cursor-not-allowed">
               {isPending ? "Processing Checkout..." : "Checkout"}

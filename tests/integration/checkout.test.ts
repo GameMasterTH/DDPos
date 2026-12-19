@@ -33,6 +33,8 @@ describe("Atomic POS Checkout & Immutable Receipt integration", () => {
         "SaleItem",
         "InventoryMovement",
         "Sale",
+        "CashMovement",
+        "Shift",
         "Session",
         "Product",
         "StoreSettings",
@@ -71,6 +73,16 @@ describe("Atomic POS Checkout & Immutable Receipt integration", () => {
       },
     });
     cashierActor = { id: csh.id, username: csh.username, role: csh.role };
+
+    await prisma.shift.create({
+      data: {
+        cashierId: csh.id,
+        cashierNameSnapshot: csh.username,
+        status: "OPEN",
+        openRequestId: `checkout-open-${csh.id}`,
+        openingCashMinor: 100000,
+      },
+    });
   });
 
   it("commits sale, items, payment, stock decrements, movements, and immutable receipt atomically", async () => {

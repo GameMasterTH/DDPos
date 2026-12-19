@@ -2,10 +2,14 @@ import PosClient from "@/components/pos/PosClient";
 import { requireAuth } from "@/lib/server/auth";
 import { db } from "@/lib/server/db";
 import { listActiveProductsForPos } from "@/modules/products/service";
+import { getCurrentOpenShift } from "@/modules/shifts/service";
 
 export default async function PosPage() {
   const session = await requireAuth();
-  const products = await listActiveProductsForPos(db, session.user);
+  const [products, openShift] = await Promise.all([
+    listActiveProductsForPos(db, session.user),
+    getCurrentOpenShift(db, session.user),
+  ]);
 
   return (
     <PosClient
@@ -18,6 +22,8 @@ export default async function PosPage() {
         stockQty: p.stockQty,
       }))}
       cashierName={session.user.username}
+      openShift={openShift}
+      userRole={session.user.role}
     />
   );
 }

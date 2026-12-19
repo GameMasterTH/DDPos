@@ -43,6 +43,8 @@ describe("Products CRUD & Inventory Movements integration", () => {
         "SaleItem",
         "InventoryMovement",
         "Sale",
+        "CashMovement",
+        "Shift",
         "Session",
         "Product",
         "StoreSettings",

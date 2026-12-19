@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Clock,
   LayoutDashboard,
   LogOut,
   Package,
@@ -40,6 +41,12 @@ export default function Sidebar({ user }: SidebarProps) {
       name: "POS",
       href: "/pos",
       icon: ShoppingCart,
+      roles: ["MANAGER", "CASHIER"] as const,
+    },
+    {
+      name: "Shifts",
+      href: "/shifts",
+      icon: Clock,
       roles: ["MANAGER", "CASHIER"] as const,
     },
     {
