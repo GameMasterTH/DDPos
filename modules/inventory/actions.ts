@@ -1,0 +1,43 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { requireActionPermission } from "@/lib/server/auth";
+import { db } from "@/lib/server/db";
+import { toActionError, type ActionResult } from "@/lib/server/errors";
+import {
+  adjustStock,
+  listInventoryMovements,
+  type AdjustStockResult,
+  type InventoryMovementDTO,
+} from "./service";
+
+export async function adjustStockAction(input: {
+  productId: string;
+  delta: number;
+  reason: string;
+}): Promise<ActionResult<AdjustStockResult>> {
+  try {
+    const session = await requireActionPermission("inventory:adjust");
+    const result = await adjustStock(db, session.user, input);
+    revalidatePath("/products");
+    revalidatePath("/pos");
+    return { ok: true, data: result };
+  } catch (err) {
+    return toActionError(err);
+  }
+}
+
+export async function getInventoryMovementsAction(
+  productId: string,
+): Promise<ActionResult<InventoryMovementDTO[]>> {
+  try {
+    const session = await requireActionPermission("products:read");
+    const movements = await listInventoryMovements(db, session.user, {
+      productId,
+      limit: 25,
+    });
+    return { ok: true, data: movements };
+  } catch (err) {
+    return toActionError(err);
+  }
+}

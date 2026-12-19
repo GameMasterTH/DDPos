@@ -1,50 +1,40 @@
 "use client";
 
 import { useState } from "react";
+import { DEFAULT_LOCALE, DEFAULT_TIMEZONE, formatThb } from "@/lib/currency";
 
-type Product = {
-  id: number;
+export type PosProduct = {
+  id: string;
+  sku: string;
   name: string;
-  price: number;
+  category: string;
+  priceMinor: number;
+  stockQty: number;
 };
 
-type CartItem = Product & {
+type CartItem = PosProduct & {
   quantity: number;
 };
 
 type Receipt = {
   invoice: string;
   date: string;
+  cashier: string;
   items: CartItem[];
   totalItems: number;
-  subtotal: number;
-  total: number;
+  subtotalMinor: number;
+  totalMinor: number;
 };
 
-export default function PosPage() {
-  const products: Product[] = [
-    {
-      id: 1,
-      name: "Chiffon Cake Pandan",
-      price: 65000,
-    },
-    {
-      id: 2,
-      name: "Butter Cake Vanilla",
-      price: 75000,
-    },
-    {
-      id: 3,
-      name: "Brownies Panggang",
-      price: 80000,
-    },
-    {
-      id: 4,
-      name: "Marble Cake",
-      price: 70000,
-    },
-  ];
+interface PosClientProps {
+  initialProducts: PosProduct[];
+  cashierName?: string;
+}
 
+export default function PosClient({
+  initialProducts,
+  cashierName = "Cashier",
+}: PosClientProps) {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [search, setSearch] = useState("");
 
@@ -52,14 +42,23 @@ export default function PosPage() {
 
   const [receipt, setReceipt] = useState<Receipt | null>(null);
 
-  const filteredProducts = products.filter((product) =>
-    product.name.toLowerCase().includes(search.toLowerCase()),
+  const filteredProducts = initialProducts.filter(
+    (product) =>
+      product.name.toLowerCase().includes(search.toLowerCase()) ||
+      product.sku.toLowerCase().includes(search.toLowerCase()),
   );
 
-  const addToCart = (product: Product) => {
+  const addToCart = (product: PosProduct) => {
+    if (product.stockQty <= 0) {
+      return;
+    }
+
     const existing = cart.find((item) => item.id === product.id);
 
     if (existing) {
+      if (existing.quantity >= product.stockQty) {
+        return;
+      }
       setCart(
         cart.map((item) =>
           item.id === product.id
@@ -81,10 +80,10 @@ export default function PosPage() {
     }
   };
 
-  const increaseQty = (id: number) => {
+  const increaseQty = (id: string) => {
     setCart(
       cart.map((item) =>
-        item.id === id
+        item.id === id && item.quantity < item.stockQty
           ? {
               ...item,
               quantity: item.quantity + 1,
@@ -94,7 +93,7 @@ export default function PosPage() {
     );
   };
 
-  const decreaseQty = (id: number) => {
+  const decreaseQty = (id: string) => {
     setCart(
       cart
         .map((item) =>
@@ -109,7 +108,7 @@ export default function PosPage() {
     );
   };
 
-  const removeItem = (id: number) => {
+  const removeItem = (id: string) => {
     setCart(cart.filter((item) => item.id !== id));
   };
 
@@ -117,29 +116,35 @@ export default function PosPage() {
     setCart([]);
   };
 
-  const total = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const totalMinor = cart.reduce(
+    (sum, item) => sum + item.priceMinor * item.quantity,
+    0,
+  );
 
   const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
 
-  const subtotal = total;
+  const subtotalMinor = totalMinor;
 
   const checkout = () => {
     if (cart.length === 0) {
-      alert("Cart masih kosong");
+      alert("Cart is empty");
       return;
     }
 
     const invoice = `INV-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
 
-    const date = new Date().toLocaleString("id-ID");
+    const date = new Date().toLocaleString(DEFAULT_LOCALE, {
+      timeZone: DEFAULT_TIMEZONE,
+    });
 
     setReceipt({
       invoice,
       date,
+      cashier: cashierName,
       items: cart.map((item) => ({ ...item })),
       totalItems,
-      subtotal,
-      total,
+      subtotalMinor,
+      totalMinor,
     });
 
     setShowReceipt(true);
@@ -169,26 +174,53 @@ export default function PosPage() {
 
           <input
             type="text"
-            placeholder="Search product..."
+            placeholder="Search product or SKU..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full border rounded-lg px-4 py-3 mb-6"
           />
 
-          <div className="grid grid-cols-2 gap-4">
-            {filteredProducts.map((product) => (
-              <div
-                key={product.id}
-                onClick={() => addToCart(product)}
-                className="border rounded-xl p-4 cursor-pointer hover:bg-gray-50 hover:shadow-md transition">
-                <h3 className="font-semibold text-lg">{product.name}</h3>
+          {filteredProducts.length === 0 ? (
+            <p className="text-gray-500 text-center py-8">
+              No active products available.
+            </p>
+          ) : (
+            <div className="grid grid-cols-2 gap-4">
+              {filteredProducts.map((product) => {
+                const outOfStock = product.stockQty <= 0;
+                return (
+                  <div
+                    key={product.id}
+                    onClick={() => addToCart(product)}
+                    className={`border rounded-xl p-4 transition ${
+                      outOfStock
+                        ? "opacity-50 cursor-not-allowed bg-gray-50"
+                        : "cursor-pointer hover:bg-gray-50 hover:shadow-md"
+                    }`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="font-semibold text-lg">{product.name}</h3>
+                      <span
+                        className={`text-xs px-2 py-0.5 rounded font-medium ${
+                          outOfStock
+                            ? "bg-red-100 text-red-700"
+                            : "bg-gray-100 text-gray-600"
+                        }`}>
+                        {outOfStock ? "Out" : `Stock: ${product.stockQty}`}
+                      </span>
+                    </div>
 
-                <p className="text-blue-600 font-bold mt-2">
-                  Rp {product.price.toLocaleString("id-ID")}
-                </p>
-              </div>
-            ))}
-          </div>
+                    <p className="text-xs text-gray-400 mt-0.5">
+                      {product.sku}
+                    </p>
+
+                    <p className="text-blue-600 font-bold mt-2">
+                      {formatThb(product.priceMinor)}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Cart */}
@@ -207,13 +239,13 @@ export default function PosPage() {
                         <p className="font-medium">{item.name}</p>
 
                         <p className="text-sm text-gray-500">
-                          Rp {item.price.toLocaleString("id-ID")}
+                          {formatThb(item.priceMinor)}
                         </p>
                       </div>
 
                       <button
                         onClick={() => removeItem(item.id)}
-                        className="text-red-500 hover:text-red-700 text-sm">
+                        className="text-red-500 hover:text-red-700 text-sm cursor-pointer">
                         Remove
                       </button>
                     </div>
@@ -222,7 +254,7 @@ export default function PosPage() {
                       <div className="flex items-center gap-3">
                         <button
                           onClick={() => decreaseQty(item.id)}
-                          className="w-8 h-8 rounded bg-gray-200 hover:bg-gray-300">
+                          className="w-8 h-8 rounded bg-gray-200 hover:bg-gray-300 cursor-pointer">
                           -
                         </button>
 
@@ -230,14 +262,14 @@ export default function PosPage() {
 
                         <button
                           onClick={() => increaseQty(item.id)}
-                          className="w-8 h-8 rounded bg-gray-200 hover:bg-gray-300">
+                          disabled={item.quantity >= item.stockQty}
+                          className="w-8 h-8 rounded bg-gray-200 hover:bg-gray-300 disabled:opacity-40 cursor-pointer">
                           +
                         </button>
                       </div>
 
                       <p className="font-semibold">
-                        Rp{" "}
-                        {(item.price * item.quantity).toLocaleString("id-ID")}
+                        {formatThb(item.priceMinor * item.quantity)}
                       </p>
                     </div>
                   </div>
@@ -258,26 +290,26 @@ export default function PosPage() {
             <div className="flex justify-between">
               <span>Subtotal</span>
 
-              <span>Rp {subtotal.toLocaleString("id-ID")}</span>
+              <span>{formatThb(subtotalMinor)}</span>
             </div>
 
             <div className="border-t pt-3 mt-3 flex justify-between text-2xl font-bold">
               <span>Total</span>
 
-              <span>Rp {total.toLocaleString("id-ID")}</span>
+              <span>{formatThb(totalMinor)}</span>
             </div>
           </div>
 
-          <div className="space-y-3">
+          <div className="space-y-3 mt-6">
             <button
               onClick={checkout}
-              className="w-full bg-blue-600 hover:bg-blue-700 text-white py-3 rounded-lg transition">
+              className="w-full bg-blue-600 hover:bg-blue-700 text-white py-3 rounded-lg transition cursor-pointer">
               Checkout
             </button>
 
             <button
               onClick={clearCart}
-              className="w-full bg-red-500 hover:bg-red-600 text-white py-3 rounded-lg transition">
+              className="w-full bg-red-500 hover:bg-red-600 text-white py-3 rounded-lg transition cursor-pointer">
               Clear Cart
             </button>
           </div>
@@ -307,7 +339,7 @@ export default function PosPage() {
               </p>
 
               <p>
-                <strong>Cashier :</strong> Admin
+                <strong>Cashier :</strong> {receipt.cashier}
               </p>
 
               <p>
@@ -324,12 +356,12 @@ export default function PosPage() {
                     <p className="font-medium">{item.name}</p>
 
                     <p className="text-sm text-gray-500">
-                      {item.quantity} × Rp {item.price.toLocaleString("id-ID")}
+                      {item.quantity} × {formatThb(item.priceMinor)}
                     </p>
                   </div>
 
                   <p className="font-semibold">
-                    Rp {(item.price * item.quantity).toLocaleString("id-ID")}
+                    {formatThb(item.priceMinor * item.quantity)}
                   </p>
                 </div>
               ))}
@@ -347,13 +379,13 @@ export default function PosPage() {
               <div className="flex justify-between">
                 <span>Subtotal</span>
 
-                <span>Rp {receipt.subtotal.toLocaleString("id-ID")}</span>
+                <span>{formatThb(receipt.subtotalMinor)}</span>
               </div>
 
               <div className="border-t pt-3 mt-3 flex justify-between text-2xl font-bold">
                 <span>Total</span>
 
-                <span>Rp {receipt.total.toLocaleString("id-ID")}</span>
+                <span>{formatThb(receipt.totalMinor)}</span>
               </div>
             </div>
 
@@ -371,13 +403,13 @@ export default function PosPage() {
             <div className="flex gap-3 mt-6 no-print">
               <button
                 onClick={() => window.print()}
-                className="flex-1 bg-green-600 hover:bg-green-700 text-white py-3 rounded-lg font-semibold transition">
+                className="flex-1 bg-green-600 hover:bg-green-700 text-white py-3 rounded-lg font-semibold transition cursor-pointer">
                 🖨 Print Receipt
               </button>
 
               <button
                 onClick={closeReceipt}
-                className="flex-1 bg-blue-600 hover:bg-blue-700 text-white py-3 rounded-lg font-semibold transition">
+                className="flex-1 bg-blue-600 hover:bg-blue-700 text-white py-3 rounded-lg font-semibold transition cursor-pointer">
                 Close
               </button>
             </div>

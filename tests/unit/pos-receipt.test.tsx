@@ -1,16 +1,37 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, within } from "@testing-library/react";
-import PosClient from "@/components/pos/PosClient";
+import PosClient, { type PosProduct } from "@/components/pos/PosClient";
 
 afterEach(() => {
   cleanup();
 });
 
-describe("POS receipt snapshot regression", () => {
-  it("preserves receipt item count, subtotal, and total after checkout clears the cart", () => {
-    const { container, getByRole, getByText } = render(<PosClient />);
+const SAMPLE_PRODUCTS: PosProduct[] = [
+  {
+    id: "prod-1",
+    sku: "MC-001",
+    name: "Chiffon Cake Pandan",
+    category: "Cake",
+    priceMinor: 16500, // ฿165.00
+    stockQty: 10,
+  },
+  {
+    id: "prod-2",
+    sku: "MC-002",
+    name: "Butter Cake Vanilla",
+    category: "Cake",
+    priceMinor: 18500, // ฿185.00
+    stockQty: 8,
+  },
+];
 
-    // Add Chiffon Cake Pandan (65.000) x2 and Butter Cake Vanilla (75.000) x1
+describe("POS receipt snapshot regression", () => {
+  it("preserves receipt item count, subtotal, and total in THB after checkout clears the cart", () => {
+    const { container, getByRole, getByText } = render(
+      <PosClient initialProducts={SAMPLE_PRODUCTS} cashierName="cashier1" />,
+    );
+
+    // Add Chiffon Cake Pandan (฿165.00) x2 and Butter Cake Vanilla (฿185.00) x1 = ฿515.00
     const pandanCard = getByText("Chiffon Cake Pandan");
     const vanillaCard = getByText("Butter Cake Vanilla");
 
@@ -34,12 +55,12 @@ describe("POS receipt snapshot regression", () => {
     expect(totalItemRow).not.toBeNull();
     expect(totalItemRow?.querySelectorAll("span").length).toBe(2);
     expect(totalItemRow?.textContent).toContain("3");
-    expect(totalItemRow?.textContent).not.toContain("Rp");
+    expect(totalItemRow?.textContent).not.toContain("฿");
 
     const subtotalRow = receipt.getByText("Subtotal").parentElement;
-    expect(subtotalRow?.textContent).toContain("Rp 205.000");
+    expect(subtotalRow?.textContent).toContain("฿515.00");
 
     const totalRow = receipt.getByText("Total").parentElement;
-    expect(totalRow?.textContent).toContain("Rp 205.000");
+    expect(totalRow?.textContent).toContain("฿515.00");
   });
 });

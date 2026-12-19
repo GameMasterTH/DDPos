@@ -1,0 +1,72 @@
+import { z } from "zod";
+import { MAX_SAFE_MINOR_INT32 } from "@/lib/currency";
+
+export const listProductsQuerySchema = z.object({
+  search: z.string().trim().max(100).default(""),
+  activeFilter: z.enum(["all", "active", "inactive"]).default("all"),
+  page: z.number().int().min(1).default(1),
+  pageSize: z.number().int().min(1).max(100).default(20),
+});
+
+export const createProductSchema = z.object({
+  sku: z
+    .string()
+    .trim()
+    .min(1, "SKU is required")
+    .max(64, "SKU must be at most 64 characters"),
+  name: z
+    .string()
+    .trim()
+    .min(1, "Product name is required")
+    .max(120, "Product name must be at most 120 characters"),
+  category: z
+    .string()
+    .trim()
+    .min(1, "Category is required")
+    .max(80, "Category must be at most 80 characters"),
+  priceMinor: z
+    .number()
+    .int("Price must be an integer in satang")
+    .min(0, "Price cannot be negative")
+    .max(MAX_SAFE_MINOR_INT32, "Price exceeds supported limit"),
+  openingStock: z
+    .number()
+    .int("Opening stock must be a whole number")
+    .min(0, "Opening stock cannot be negative")
+    .max(1_000_000, "Opening stock exceeds supported limit")
+    .default(0),
+});
+
+export const updateProductSchema = z.object({
+  id: z.string().trim().min(1, "Product ID is required"),
+  sku: z
+    .string()
+    .trim()
+    .min(1, "SKU is required")
+    .max(64, "SKU must be at most 64 characters"),
+  name: z
+    .string()
+    .trim()
+    .min(1, "Product name is required")
+    .max(120, "Product name must be at most 120 characters"),
+  category: z
+    .string()
+    .trim()
+    .min(1, "Category is required")
+    .max(80, "Category must be at most 80 characters"),
+  priceMinor: z
+    .number()
+    .int("Price must be an integer in satang")
+    .min(0, "Price cannot be negative")
+    .max(MAX_SAFE_MINOR_INT32, "Price exceeds supported limit"),
+});
+
+export const setProductActiveSchema = z.object({
+  id: z.string().trim().min(1, "Product ID is required"),
+  active: z.boolean(),
+});
+
+export type ListProductsQuery = z.input<typeof listProductsQuerySchema>;
+export type CreateProductInput = z.input<typeof createProductSchema>;
+export type UpdateProductInput = z.input<typeof updateProductSchema>;
+export type SetProductActiveInput = z.input<typeof setProductActiveSchema>;
