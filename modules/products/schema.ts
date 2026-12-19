@@ -8,6 +8,31 @@ export const listProductsQuerySchema = z.object({
   pageSize: z.number().int().min(1).max(100).default(20),
 });
 
+const unitNameSchema = z
+  .string()
+  .trim()
+  .min(1, "Unit name is required")
+  .max(32, "Unit name must be at most 32 characters")
+  .default("pcs");
+
+const variantGroupSchema = z
+  .string()
+  .trim()
+  .max(80, "Variant group must be at most 80 characters")
+  .nullable()
+  .optional()
+  .transform((val) => {
+    if (val === undefined) return undefined;
+    return val === null || val === "" ? null : val;
+  });
+
+const lowStockThresholdSchema = z
+  .number()
+  .int("Low stock threshold must be a whole number")
+  .min(0, "Low stock threshold cannot be negative")
+  .max(1_000_000, "Low stock threshold exceeds supported limit")
+  .default(5);
+
 export const createProductSchema = z.object({
   sku: z
     .string()
@@ -35,6 +60,9 @@ export const createProductSchema = z.object({
     .min(0, "Opening stock cannot be negative")
     .max(1_000_000, "Opening stock exceeds supported limit")
     .default(0),
+  unitName: unitNameSchema,
+  variantGroup: variantGroupSchema,
+  lowStockThreshold: lowStockThresholdSchema,
 });
 
 export const updateProductSchema = z.object({
@@ -59,6 +87,9 @@ export const updateProductSchema = z.object({
     .int("Price must be an integer in satang")
     .min(0, "Price cannot be negative")
     .max(MAX_SAFE_MINOR_INT32, "Price exceeds supported limit"),
+  unitName: unitNameSchema,
+  variantGroup: variantGroupSchema,
+  lowStockThreshold: lowStockThresholdSchema,
 });
 
 export const setProductActiveSchema = z.object({

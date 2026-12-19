@@ -138,7 +138,9 @@ export default function ReceiptModal({
                 )}
 
                 <p className="text-sm text-gray-500">
-                  {item.qty} × {formatThb(item.unitPriceMinor)}
+                  {item.unitNameSnapshot && item.unitNameSnapshot !== "pcs"
+                    ? `${item.qty} ${item.unitNameSnapshot} × ${formatThb(item.unitPriceMinor)}`
+                    : `${item.qty} × ${formatThb(item.unitPriceMinor)}`}
                 </p>
               </div>
 

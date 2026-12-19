@@ -20,6 +20,8 @@ export default async function PosPage() {
         category: p.category,
         priceMinor: p.priceMinor,
         stockQty: p.stockQty,
+        unitName: p.unitName,
+        lowStockThreshold: p.lowStockThreshold,
       }))}
       cashierName={session.user.username}
       openShift={openShift}

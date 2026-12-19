@@ -22,6 +22,9 @@ export interface ProductDTO {
   category: string;
   priceMinor: number;
   stockQty: number;
+  unitName: string;
+  variantGroup: string | null;
+  lowStockThreshold: number;
   active: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -48,6 +51,9 @@ const PRODUCT_SELECT = {
   category: true,
   priceMinor: true,
   stockQty: true,
+  unitName: true,
+  variantGroup: true,
+  lowStockThreshold: true,
   active: true,
   createdAt: true,
   updatedAt: true,
@@ -206,6 +212,9 @@ export async function createProduct(
           category: input.category,
           priceMinor: input.priceMinor,
           stockQty: input.openingStock,
+          unitName: input.unitName,
+          variantGroup: input.variantGroup ?? null,
+          lowStockThreshold: input.lowStockThreshold,
           active: true,
         },
         select: PRODUCT_SELECT,
@@ -233,6 +242,9 @@ export async function createProduct(
             name: created.name,
             priceMinor: created.priceMinor,
             openingStock: input.openingStock,
+            unitName: created.unitName,
+            variantGroup: created.variantGroup,
+            lowStockThreshold: created.lowStockThreshold,
           },
         },
       });
@@ -282,6 +294,12 @@ export async function updateProduct(
           name: input.name,
           category: input.category,
           priceMinor: input.priceMinor,
+          unitName: input.unitName,
+          variantGroup:
+            input.variantGroup === undefined
+              ? existing.variantGroup
+              : input.variantGroup,
+          lowStockThreshold: input.lowStockThreshold,
         },
         select: PRODUCT_SELECT,
       });
@@ -298,6 +316,9 @@ export async function updateProduct(
             category: updated.category,
             previousPriceMinor: existing.priceMinor,
             priceMinor: updated.priceMinor,
+            unitName: updated.unitName,
+            variantGroup: updated.variantGroup,
+            lowStockThreshold: updated.lowStockThreshold,
           },
         },
       });

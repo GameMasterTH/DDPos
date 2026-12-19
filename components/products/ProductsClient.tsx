@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   DEFAULT_LOCALE,
@@ -11,8 +11,15 @@ import {
 } from "@/lib/currency";
 import {
   adjustStockAction,
+  createConversionRuleAction,
+  executeStockConversionAction,
   getInventoryMovementsAction,
+  setConversionRuleActiveAction,
 } from "@/modules/inventory/actions";
+import type {
+  ConversionRuleDTO,
+  StockConversionDTO,
+} from "@/modules/inventory/conversion";
 import type { InventoryMovementDTO } from "@/modules/inventory/service";
 import {
   createProductAction,
@@ -25,12 +32,18 @@ interface ProductsClientProps {
   initialData: ProductListResult;
   initialSearch: string;
   initialActiveFilter: "all" | "active" | "inactive";
+  conversionRules: ConversionRuleDTO[];
+  stockConversions: StockConversionDTO[];
+  allActiveProducts: ProductDTO[];
 }
 
 export default function ProductsClient({
   initialData,
   initialSearch,
   initialActiveFilter,
+  conversionRules,
+  stockConversions,
+  allActiveProducts,
 }: ProductsClientProps) {
   const router = useRouter();
   const [search, setSearch] = useState(initialSearch);
@@ -51,6 +64,9 @@ export default function ProductsClient({
   const [category, setCategory] = useState("");
   const [priceBaht, setPriceBaht] = useState("");
   const [openingStock, setOpeningStock] = useState("0");
+  const [unitName, setUnitName] = useState("pcs");
+  const [variantGroup, setVariantGroup] = useState("");
+  const [lowStockThreshold, setLowStockThreshold] = useState("5");
 
   // Stock adjustment & movement history modal state
   const [stockTarget, setStockTarget] = useState<ProductDTO | null>(null);
@@ -58,6 +74,41 @@ export default function ProductsClient({
   const [reasonInput, setReasonInput] = useState("");
   const [movements, setMovements] = useState<InventoryMovementDTO[]>([]);
   const [loadingMovements, setLoadingMovements] = useState(false);
+
+  // Stock conversion rule & execution state
+  const [convSourceProductId, setConvSourceProductId] = useState("");
+  const [convTargetProductId, setConvTargetProductId] = useState("");
+  const [convOutputQty, setConvOutputQty] = useState("1");
+  const [execRuleId, setExecRuleId] = useState("");
+  const [execSourceQty, setExecSourceQty] = useState("1");
+  const [execReason, setExecReason] = useState("");
+  const conversionRequestIdRef = useRef<string | null>(null);
+
+  const productsById = useMemo(() => {
+    const map = new Map<string, ProductDTO>();
+    for (const p of initialData.items) {
+      map.set(p.id, p);
+    }
+    for (const p of allActiveProducts) {
+      map.set(p.id, p);
+    }
+    return map;
+  }, [initialData.items, allActiveProducts]);
+
+  const activeConversionRules = useMemo(
+    () => conversionRules.filter((rule) => rule.active),
+    [conversionRules],
+  );
+
+  const formatProductLabel = (productId: string) => {
+    const p = productsById.get(productId);
+    if (!p) return productId;
+    return `${p.sku} — ${p.name} (${p.unitName})`;
+  };
+
+  const resetConversionRequestId = () => {
+    conversionRequestIdRef.current = null;
+  };
 
   const navigateWithQuery = (
     nextSearch: string,
@@ -80,6 +131,9 @@ export default function ProductsClient({
     setCategory("");
     setPriceBaht("");
     setOpeningStock("0");
+    setUnitName("pcs");
+    setVariantGroup("");
+    setLowStockThreshold("5");
     setFormMode("create");
   };
 
@@ -90,6 +144,9 @@ export default function ProductsClient({
     setName(product.name);
     setCategory(product.category);
     setPriceBaht(minorToBahtInput(product.priceMinor));
+    setUnitName(product.unitName);
+    setVariantGroup(product.variantGroup ?? "");
+    setLowStockThreshold(String(product.lowStockThreshold));
     setFormMode("edit");
   };
 
@@ -123,6 +180,18 @@ export default function ProductsClient({
       return;
     }
 
+    const parsedThreshold = Number.parseInt(lowStockThreshold, 10);
+    if (!Number.isInteger(parsedThreshold) || parsedThreshold < 0) {
+      setFeedback({
+        type: "error",
+        text: "Low stock threshold must be a non-negative whole number.",
+      });
+      return;
+    }
+
+    const normalizedUnitName = unitName.trim() || "pcs";
+    const normalizedVariantGroup = variantGroup.trim() || null;
+
     startTransition(async () => {
       if (formMode === "create") {
         const parsedStock = Number.parseInt(openingStock, 10);
@@ -140,6 +209,9 @@ export default function ProductsClient({
           category,
           priceMinor,
           openingStock: parsedStock,
+          unitName: normalizedUnitName,
+          variantGroup: normalizedVariantGroup,
+          lowStockThreshold: parsedThreshold,
         });
 
         if (!res.ok) {
@@ -160,6 +232,9 @@ export default function ProductsClient({
           name,
           category,
           priceMinor,
+          unitName: normalizedUnitName,
+          variantGroup: normalizedVariantGroup,
+          lowStockThreshold: parsedThreshold,
         });
 
         if (!res.ok) {
@@ -231,6 +306,138 @@ export default function ProductsClient({
       setFeedback({
         type: "success",
         text: `Adjusted stock for "${stockTarget.name}" (${delta > 0 ? `+${delta}` : delta}). New stock: ${res.data.stockQty}.`,
+      });
+      router.refresh();
+    });
+  };
+
+  const handleCreateConversionRule = (e: React.FormEvent) => {
+    e.preventDefault();
+    setFeedback(null);
+
+    if (!convSourceProductId || !convTargetProductId) {
+      setFeedback({
+        type: "error",
+        text: "Please select both a source product and a target product.",
+      });
+      return;
+    }
+
+    if (convSourceProductId === convTargetProductId) {
+      setFeedback({
+        type: "error",
+        text: "Source and target products must be different.",
+      });
+      return;
+    }
+
+    const outputQtyPerSource = Number.parseInt(convOutputQty, 10);
+    if (!Number.isInteger(outputQtyPerSource) || outputQtyPerSource < 1) {
+      setFeedback({
+        type: "error",
+        text: "Output qty per 1 source must be a positive whole number.",
+      });
+      return;
+    }
+
+    startTransition(async () => {
+      const res = await createConversionRuleAction({
+        sourceProductId: convSourceProductId,
+        targetProductId: convTargetProductId,
+        outputQtyPerSource,
+      });
+
+      if (!res.ok) {
+        setFeedback({ type: "error", text: res.message });
+        return;
+      }
+
+      setConvSourceProductId("");
+      setConvTargetProductId("");
+      setConvOutputQty("1");
+      setFeedback({
+        type: "success",
+        text: "Created stock conversion rule.",
+      });
+      router.refresh();
+    });
+  };
+
+  const handleToggleRuleActive = (rule: ConversionRuleDTO) => {
+    setFeedback(null);
+    startTransition(async () => {
+      const res = await setConversionRuleActiveAction({
+        id: rule.id,
+        active: !rule.active,
+      });
+
+      if (!res.ok) {
+        setFeedback({ type: "error", text: res.message });
+        return;
+      }
+
+      setFeedback({
+        type: "success",
+        text: `Conversion rule is now ${res.data.active ? "active" : "inactive"}.`,
+      });
+      router.refresh();
+    });
+  };
+
+  const handleExecuteConversion = (e: React.FormEvent) => {
+    e.preventDefault();
+    setFeedback(null);
+
+    if (!execRuleId) {
+      setFeedback({
+        type: "error",
+        text: "Please select an active conversion rule.",
+      });
+      return;
+    }
+
+    const sourceQty = Number.parseInt(execSourceQty, 10);
+    if (!Number.isInteger(sourceQty) || sourceQty < 1) {
+      setFeedback({
+        type: "error",
+        text: "Source qty must be a positive whole number.",
+      });
+      return;
+    }
+
+    const reason = execReason.trim();
+    if (reason.length < 2) {
+      setFeedback({
+        type: "error",
+        text: "Please enter a reason for the conversion.",
+      });
+      return;
+    }
+
+    if (!conversionRequestIdRef.current) {
+      conversionRequestIdRef.current = crypto.randomUUID();
+    }
+    const requestId = conversionRequestIdRef.current;
+
+    startTransition(async () => {
+      const res = await executeStockConversionAction({
+        requestId,
+        ruleId: execRuleId,
+        sourceQty,
+        reason,
+      });
+
+      if (!res.ok) {
+        setFeedback({ type: "error", text: res.message });
+        return;
+      }
+
+      resetConversionRequestId();
+      setExecSourceQty("1");
+      setExecReason("");
+      setFeedback({
+        type: "success",
+        text: `Converted ${res.data.sourceQty} source unit(s) into ${res.data.targetQty} target unit(s).`,
       });
       router.refresh();
     });
@@ -358,7 +565,16 @@ export default function ProductsClient({
                     {product.sku}
                   </td>
 
-                  <td className="p-5 font-medium">{product.name}</td>
+                  <td className="p-5 font-medium">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span>{product.name}</span>
+                      {product.variantGroup && (
+                        <span className="inline-block px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 text-xs font-medium">
+                          {product.variantGroup}
+                        </span>
+                      )}
+                    </div>
+                  </td>
 
                   <td className="p-5">{product.category}</td>
 
@@ -366,9 +582,11 @@ export default function ProductsClient({
 
                   <td
                     className={`p-5 font-medium ${
-                      product.stockQty <= 5 ? "text-red-600" : "text-green-600"
+                      product.stockQty <= product.lowStockThreshold
+                        ? "text-red-600"
+                        : "text-green-600"
                     }`}>
-                    {product.stockQty}
+                    {product.stockQty} {product.unitName}
                   </td>
 
                   <td className="p-5">
@@ -451,6 +669,296 @@ export default function ProductsClient({
         )}
       </div>
 
+      {/* Stock Conversions */}
+      <section className="mt-10 space-y-6">
+        <div>
+          <h2 className="text-3xl font-bold">Stock Conversions</h2>
+          <p className="text-gray-500 mt-1">
+            Define pack-to-piece or batch conversion rules and convert stock
+            atomically.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* Create Conversion Rule */}
+          <form
+            onSubmit={handleCreateConversionRule}
+            className="bg-white rounded-xl shadow p-6 space-y-4">
+            <h3 className="text-lg font-semibold">Create Conversion Rule</h3>
+
+            <div>
+              <label
+                htmlFor="conv-source-sku"
+                className="block text-sm font-medium mb-1">
+                Source SKU
+              </label>
+              <select
+                id="conv-source-sku"
+                value={convSourceProductId}
+                onChange={(e) => setConvSourceProductId(e.target.value)}
+                disabled={isPending}
+                required
+                className="w-full border rounded-lg px-3 py-2 bg-white">
+                <option value="">Select source product...</option>
+                {allActiveProducts.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.sku} — {p.name} ({p.unitName})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="conv-target-sku"
+                className="block text-sm font-medium mb-1">
+                Target SKU
+              </label>
+              <select
+                id="conv-target-sku"
+                value={convTargetProductId}
+                onChange={(e) => setConvTargetProductId(e.target.value)}
+                disabled={isPending}
+                required
+                className="w-full border rounded-lg px-3 py-2 bg-white">
+                <option value="">Select target product...</option>
+                {allActiveProducts.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.sku} — {p.name} ({p.unitName})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="conv-output-qty"
+                className="block text-sm font-medium mb-1">
+                Output Qty per 1 Source
+              </label>
+              <input
+                id="conv-output-qty"
+                type="number"
+                min={1}
+                step={1}
+                required
+                value={convOutputQty}
+                onChange={(e) => setConvOutputQty(e.target.value)}
+                disabled={isPending}
+                className="w-full border rounded-lg px-3 py-2"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={isPending}
+              className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-medium cursor-pointer disabled:opacity-50">
+              {isPending ? "Saving..." : "Add Conversion Rule"}
+            </button>
+          </form>
+
+          {/* Execute Stock Conversion */}
+          <form
+            onSubmit={handleExecuteConversion}
+            className="bg-white rounded-xl shadow p-6 space-y-4">
+            <h3 className="text-lg font-semibold">Execute Conversion</h3>
+
+            <div>
+              <label
+                htmlFor="exec-rule-id"
+                className="block text-sm font-medium mb-1">
+                Conversion Rule
+              </label>
+              <select
+                id="exec-rule-id"
+                value={execRuleId}
+                onChange={(e) => {
+                  setExecRuleId(e.target.value);
+                  resetConversionRequestId();
+                }}
+                disabled={isPending}
+                required
+                className="w-full border rounded-lg px-3 py-2 bg-white">
+                <option value="">Select active rule...</option>
+                {activeConversionRules.map((rule) => (
+                  <option key={rule.id} value={rule.id}>
+                    {formatProductLabel(rule.sourceProductId)} →{" "}
+                    {rule.outputQtyPerSource} ×{" "}
+                    {formatProductLabel(rule.targetProductId)} (v{rule.version})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label
+                  htmlFor="exec-source-qty"
+                  className="block text-sm font-medium mb-1">
+                  Source Qty
+                </label>
+                <input
+                  id="exec-source-qty"
+                  type="number"
+                  min={1}
+                  step={1}
+                  required
+                  value={execSourceQty}
+                  onChange={(e) => {
+                    setExecSourceQty(e.target.value);
+                    resetConversionRequestId();
+                  }}
+                  disabled={isPending}
+                  className="w-full border rounded-lg px-3 py-2"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label
+                  htmlFor="exec-reason"
+                  className="block text-sm font-medium mb-1">
+                  Reason
+                </label>
+                <input
+                  id="exec-reason"
+                  type="text"
+                  required
+                  minLength={2}
+                  value={execReason}
+                  onChange={(e) => {
+                    setExecReason(e.target.value);
+                    resetConversionRequestId();
+                  }}
+                  disabled={isPending}
+                  placeholder="e.g. Repack whole box into slices"
+                  className="w-full border rounded-lg px-3 py-2"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={isPending || activeConversionRules.length === 0}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-sm font-medium cursor-pointer disabled:opacity-50">
+              {isPending ? "Converting..." : "Convert Stock"}
+            </button>
+          </form>
+        </div>
+
+        {/* Conversion Rules List */}
+        <div className="bg-white rounded-xl shadow overflow-hidden">
+          <div className="px-6 py-4 border-b">
+            <h3 className="text-lg font-semibold">Conversion Rules</h3>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b">
+                  <th className="text-left p-4">Source</th>
+                  <th className="text-left p-4">Target</th>
+                  <th className="text-left p-4">Output / Source</th>
+                  <th className="text-left p-4">Version</th>
+                  <th className="text-left p-4">Status</th>
+                  <th className="text-left p-4">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {conversionRules.map((rule) => (
+                  <tr
+                    key={rule.id}
+                    className="border-b hover:bg-gray-50 transition-colors">
+                    <td className="p-4">
+                      {formatProductLabel(rule.sourceProductId)}
+                    </td>
+                    <td className="p-4">
+                      {formatProductLabel(rule.targetProductId)}
+                    </td>
+                    <td className="p-4 font-medium">
+                      {rule.outputQtyPerSource}
+                    </td>
+                    <td className="p-4 text-gray-500">v{rule.version}</td>
+                    <td className="p-4">
+                      <span
+                        className={`inline-block px-2.5 py-0.5 rounded text-xs font-semibold ${
+                          rule.active
+                            ? "bg-green-100 text-green-800"
+                            : "bg-gray-200 text-gray-600"
+                        }`}>
+                        {rule.active ? "Active" : "Inactive"}
+                      </span>
+                    </td>
+                    <td className="p-4">
+                      <button
+                        type="button"
+                        disabled={isPending}
+                        onClick={() => handleToggleRuleActive(rule)}
+                        className="text-blue-600 hover:underline cursor-pointer disabled:opacity-50">
+                        {rule.active ? "Deactivate" : "Activate"}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {conversionRules.length === 0 && (
+            <div className="p-6 text-center text-sm text-gray-500">
+              No conversion rules defined yet.
+            </div>
+          )}
+        </div>
+
+        {/* Recent Stock Conversions History */}
+        <div className="bg-white rounded-xl shadow overflow-hidden">
+          <div className="px-6 py-4 border-b">
+            <h3 className="text-lg font-semibold">Recent Stock Conversions</h3>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b">
+                  <th className="text-left p-4">Date</th>
+                  <th className="text-left p-4">Source</th>
+                  <th className="text-left p-4">Target</th>
+                  <th className="text-left p-4">Rule Ver.</th>
+                  <th className="text-left p-4">Reason</th>
+                </tr>
+              </thead>
+              <tbody>
+                {stockConversions.map((conv) => (
+                  <tr
+                    key={conv.id}
+                    className="border-b hover:bg-gray-50 transition-colors">
+                    <td className="p-4 text-gray-600 whitespace-nowrap">
+                      {formatTimestamp(conv.createdAt)}
+                    </td>
+                    <td className="p-4">
+                      <span className="font-medium text-red-600">
+                        -{conv.sourceQty}
+                      </span>{" "}
+                      {formatProductLabel(conv.sourceProductId)}
+                    </td>
+                    <td className="p-4">
+                      <span className="font-medium text-green-600">
+                        +{conv.targetQty}
+                      </span>{" "}
+                      {formatProductLabel(conv.targetProductId)}
+                    </td>
+                    <td className="p-4 text-gray-500">v{conv.ruleVersion}</td>
+                    <td className="p-4">{conv.reason}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {stockConversions.length === 0 && (
+            <div className="p-6 text-center text-sm text-gray-500">
+              No stock conversions recorded yet.
+            </div>
+          )}
+        </div>
+      </section>
+
       {/* Add / Edit Product Modal */}
       {formMode !== "closed" && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
@@ -513,6 +1021,51 @@ export default function ProductsClient({
                   onChange={(e) => setPriceBaht(e.target.value)}
                   disabled={isPending}
                   placeholder="e.g. 165.00"
+                  className="w-full border rounded-lg px-3 py-2"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-sm font-medium mb-1">
+                    Unit Name
+                  </label>
+                  <input
+                    type="text"
+                    value={unitName}
+                    onChange={(e) => setUnitName(e.target.value)}
+                    disabled={isPending}
+                    placeholder="pcs"
+                    className="w-full border rounded-lg px-3 py-2"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium mb-1">
+                    Low Stock Threshold
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={lowStockThreshold}
+                    onChange={(e) => setLowStockThreshold(e.target.value)}
+                    disabled={isPending}
+                    className="w-full border rounded-lg px-3 py-2"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium mb-1">
+                  Variant Group (optional)
+                </label>
+                <input
+                  type="text"
+                  value={variantGroup}
+                  onChange={(e) => setVariantGroup(e.target.value)}
+                  disabled={isPending}
+                  placeholder="e.g. Pandan Chiffon"
                   className="w-full border rounded-lg px-3 py-2"
                 />
               </div>

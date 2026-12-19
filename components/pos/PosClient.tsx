@@ -20,6 +20,8 @@ export type PosProduct = {
   category: string;
   priceMinor: number;
   stockQty: number;
+  unitName?: string;
+  lowStockThreshold?: number;
 };
 
 type CartItem = PosProduct & {
@@ -86,6 +88,8 @@ function reconcileCartWithProducts(
       category: fresh.category,
       priceMinor: fresh.priceMinor,
       stockQty: fresh.stockQty,
+      unitName: fresh.unitName,
+      lowStockThreshold: fresh.lowStockThreshold,
       quantity: nextQty,
     });
   }
@@ -558,8 +562,12 @@ export default function PosClient({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {filteredProducts.map((product) => {
                 const outOfStock = product.stockQty <= 0;
+                const threshold =
+                  product.lowStockThreshold ?? LOW_STOCK_THRESHOLD;
                 const lowStock =
-                  product.stockQty > 0 && product.stockQty <= LOW_STOCK_THRESHOLD;
+                  product.stockQty > 0 && product.stockQty <= threshold;
+                const showUnit =
+                  Boolean(product.unitName) && product.unitName !== "pcs";
                 return (
                   <div
                     key={product.id}
@@ -588,7 +596,10 @@ export default function PosClient({
                     </div>
 
                     <div className="flex items-center justify-between gap-2 mt-1">
-                      <p className="text-xs text-gray-400">{product.sku}</p>
+                      <p className="text-xs text-gray-400">
+                        {product.sku}
+                        {showUnit ? ` · ${product.unitName}` : ""}
+                      </p>
                       <span className="text-xs text-gray-500 font-medium">
                         {product.category}
                       </span>

@@ -49,6 +49,8 @@ describe("Transactions, Void Workflow & Dashboard integration", () => {
         "StockReceiptItem",
         "StockReceipt",
         "Supplier",
+        "StockConversion",
+        "ConversionRule",
         "Product",
         "StoreSettings",
         "User"

@@ -26,6 +26,7 @@ export interface ReceiptItemDTO {
   productId: string;
   skuSnapshot: string;
   nameSnapshot: string;
+  unitNameSnapshot?: string;
   unitPriceMinor: number;
   qty: number;
   lineTotalMinor: number;
@@ -221,6 +222,7 @@ export function mapSaleToReceiptDTO(
       productId: item.productId,
       skuSnapshot: item.skuSnapshot,
       nameSnapshot: item.nameSnapshot,
+      unitNameSnapshot: item.unitNameSnapshot,
       unitPriceMinor: item.unitPriceMinor,
       qty: item.qty,
       lineTotalMinor: item.lineTotalMinor,
@@ -340,6 +342,7 @@ export async function checkoutSale(
             id: true,
             sku: true,
             name: true,
+            unitName: true,
             priceMinor: true,
             stockQty: true,
             active: true,
@@ -354,6 +357,7 @@ export async function checkoutSale(
           productId: string;
           skuSnapshot: string;
           nameSnapshot: string;
+          unitNameSnapshot: string;
           unitPriceMinor: number;
           qty: number;
           lineTotalMinor: number;
@@ -401,6 +405,7 @@ export async function checkoutSale(
             productId: product.id,
             skuSnapshot: product.sku,
             nameSnapshot: product.name,
+            unitNameSnapshot: product.unitName,
             unitPriceMinor: product.priceMinor,
             qty: item.qty,
             lineTotalMinor,
@@ -467,6 +472,7 @@ export async function checkoutSale(
               productId: line.productId,
               skuSnapshot: line.skuSnapshot,
               nameSnapshot: line.nameSnapshot,
+              unitNameSnapshot: line.unitNameSnapshot,
               unitPriceMinor: line.unitPriceMinor,
               qty: line.qty,
               lineTotalMinor: line.lineTotalMinor,

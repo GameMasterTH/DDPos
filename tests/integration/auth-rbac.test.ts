@@ -52,6 +52,8 @@ describe("Custom Session Auth & RBAC integration", () => {
         "StockReceiptItem",
         "StockReceipt",
         "Supplier",
+        "StockConversion",
+        "ConversionRule",
         "Product",
         "StoreSettings",
         "User"

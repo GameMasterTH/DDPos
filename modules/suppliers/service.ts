@@ -55,6 +55,8 @@ export interface LowStockProductDTO {
   category: string;
   stockQty: number;
   priceMinor: number;
+  unitName: string;
+  lowStockThreshold: number;
 }
 
 const SUPPLIER_SELECT = {
@@ -605,14 +607,32 @@ export async function listStockReceipts(
 export async function listLowStockReorderProducts(
   prisma: PrismaClient,
   actor: AuthUser | null | undefined,
-  threshold = 5,
+  thresholdOverride?: number,
 ): Promise<LowStockProductDTO[]> {
   assertPermission(actor, "receiving:manage");
+
+  if (thresholdOverride === undefined) {
+    return prisma.$queryRaw<LowStockProductDTO[]>`
+      SELECT
+        "id",
+        "sku",
+        "name",
+        "category",
+        "stockQty",
+        "priceMinor",
+        "unitName",
+        "lowStockThreshold"
+      FROM "Product"
+      WHERE "active" = true AND "stockQty" <= "lowStockThreshold"
+      ORDER BY "stockQty" ASC, "name" ASC
+      LIMIT 100
+    `;
+  }
 
   return prisma.product.findMany({
     where: {
       active: true,
-      stockQty: { lte: threshold },
+      stockQty: { lte: thresholdOverride },
     },
     select: {
       id: true,
@@ -621,6 +641,8 @@ export async function listLowStockReorderProducts(
       category: true,
       stockQty: true,
       priceMinor: true,
+      unitName: true,
+      lowStockThreshold: true,
     },
     orderBy: [{ stockQty: "asc" }, { name: "asc" }],
     take: 100,

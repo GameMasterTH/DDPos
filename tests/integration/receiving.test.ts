@@ -51,6 +51,8 @@ describe("Suppliers & Stock Receiving integration", () => {
         "StockReceiptItem",
         "StockReceipt",
         "Supplier",
+        "StockConversion",
+        "ConversionRule",
         "Product",
         "StoreSettings",
         "User"

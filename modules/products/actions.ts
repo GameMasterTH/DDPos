@@ -19,6 +19,9 @@ export async function createProductAction(input: {
   category: string;
   priceMinor: number;
   openingStock: number;
+  unitName?: string;
+  variantGroup?: string | null;
+  lowStockThreshold?: number;
 }): Promise<ActionResult<ProductDTO>> {
   try {
     const session = await requireActionPermission("products:manage");
@@ -38,6 +41,9 @@ export async function updateProductAction(input: {
   name: string;
   category: string;
   priceMinor: number;
+  unitName?: string;
+  variantGroup?: string | null;
+  lowStockThreshold?: number;
 }): Promise<ActionResult<ProductDTO>> {
   try {
     const session = await requireActionPermission("products:manage");

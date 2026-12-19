@@ -5,6 +5,13 @@ import { requireActionPermission } from "@/lib/server/auth";
 import { db } from "@/lib/server/db";
 import { toActionError, type ActionResult } from "@/lib/server/errors";
 import {
+  createConversionRule,
+  executeStockConversion,
+  setConversionRuleActive,
+  type ConversionRuleDTO,
+  type StockConversionDTO,
+} from "./conversion";
+import {
   adjustStock,
   listInventoryMovements,
   type AdjustStockResult,
@@ -37,6 +44,58 @@ export async function getInventoryMovementsAction(
       limit: 25,
     });
     return { ok: true, data: movements };
+  } catch (err) {
+    return toActionError(err);
+  }
+}
+
+function revalidateInventoryPaths(): void {
+  revalidatePath("/products");
+  revalidatePath("/pos");
+  revalidatePath("/dashboard");
+  revalidatePath("/receiving");
+}
+
+export async function createConversionRuleAction(input: {
+  sourceProductId: string;
+  targetProductId: string;
+  outputQtyPerSource: number;
+}): Promise<ActionResult<ConversionRuleDTO>> {
+  try {
+    const session = await requireActionPermission("inventory:adjust");
+    const created = await createConversionRule(db, session.user, input);
+    revalidateInventoryPaths();
+    return { ok: true, data: created };
+  } catch (err) {
+    return toActionError(err);
+  }
+}
+
+export async function setConversionRuleActiveAction(input: {
+  id: string;
+  active: boolean;
+}): Promise<ActionResult<ConversionRuleDTO>> {
+  try {
+    const session = await requireActionPermission("inventory:adjust");
+    const updated = await setConversionRuleActive(db, session.user, input);
+    revalidateInventoryPaths();
+    return { ok: true, data: updated };
+  } catch (err) {
+    return toActionError(err);
+  }
+}
+
+export async function executeStockConversionAction(input: {
+  requestId: string;
+  ruleId: string;
+  sourceQty: number;
+  reason: string;
+}): Promise<ActionResult<StockConversionDTO>> {
+  try {
+    const session = await requireActionPermission("inventory:adjust");
+    const conversion = await executeStockConversion(db, session.user, input);
+    revalidateInventoryPaths();
+    return { ok: true, data: conversion };
   } catch (err) {
     return toActionError(err);
   }

@@ -54,8 +54,9 @@ model User {
   cashierShifts        Shift[]        @relation("ShiftCashier")
   closedShifts         Shift[]        @relation("ShiftClosedBy")
   cashMovements        CashMovement[]
-  createdStockReceipts StockReceipt[] @relation("StockReceiptCreatedBy")
-  postedStockReceipts  StockReceipt[] @relation("StockReceiptPostedBy")
+  createdStockReceipts StockReceipt[]    @relation("StockReceiptCreatedBy")
+  postedStockReceipts  StockReceipt[]    @relation("StockReceiptPostedBy")
+  stockConversions     StockConversion[]
 }
 
 model Session {
@@ -76,18 +77,26 @@ model Product {
   sku        String   @unique
   name       String
   category   String
-  priceMinor Int
-  stockQty   Int      @default(0)
-  active     Boolean  @default(true)
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  priceMinor        Int
+  stockQty          Int      @default(0)
+  unitName          String   @default("pcs")
+  variantGroup      String?
+  lowStockThreshold Int      @default(5)
+  active            Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
-  inventoryMovements InventoryMovement[]
-  saleItems          SaleItem[]
-  stockReceiptItems  StockReceiptItem[]
+  inventoryMovements      InventoryMovement[]
+  saleItems               SaleItem[]
+  stockReceiptItems       StockReceiptItem[]
+  sourceConversionRules   ConversionRule[]    @relation("ConversionRuleSource")
+  targetConversionRules   ConversionRule[]    @relation("ConversionRuleTarget")
+  sourceStockConversions  StockConversion[]   @relation("StockConversionSource")
+  targetStockConversions  StockConversion[]   @relation("StockConversionTarget")
 
   @@index([active, name])
   @@index([category])
+  @@index([variantGroup])
 }
 
 model InventoryMovement {
@@ -185,9 +194,10 @@ model SaleItem {
   sale           Sale    @relation(fields: [saleId], references: [id], onDelete: Restrict)
   productId      String
   product        Product @relation(fields: [productId], references: [id], onDelete: Restrict)
-  skuSnapshot    String
-  nameSnapshot   String
-  unitPriceMinor Int
+  skuSnapshot      String
+  nameSnapshot     String
+  unitNameSnapshot String @default("pcs")
+  unitPriceMinor   Int
   qty            Int
   lineTotalMinor Int
 
@@ -281,4 +291,45 @@ model StockReceiptItem {
 
   @@index([stockReceiptId])
   @@index([productId])
+}
+
+model ConversionRule {
+  id                 String   @id @default(cuid())
+  sourceProductId    String
+  sourceProduct      Product  @relation("ConversionRuleSource", fields: [sourceProductId], references: [id], onDelete: Restrict)
+  targetProductId    String
+  targetProduct      Product  @relation("ConversionRuleTarget", fields: [targetProductId], references: [id], onDelete: Restrict)
+  outputQtyPerSource Int
+  version            Int      @default(1)
+  active             Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  conversions StockConversion[]
+
+  @@index([sourceProductId, targetProductId, active])
+}
+
+model StockConversion {
+  id                 String         @id @default(cuid())
+  requestId          String         @unique
+  requestFingerprint String
+  ruleId             String
+  rule               ConversionRule @relation(fields: [ruleId], references: [id], onDelete: Restrict)
+  ruleVersion        Int
+  sourceProductId    String
+  sourceProduct      Product        @relation("StockConversionSource", fields: [sourceProductId], references: [id], onDelete: Restrict)
+  targetProductId    String
+  targetProduct      Product        @relation("StockConversionTarget", fields: [targetProductId], references: [id], onDelete: Restrict)
+  sourceQty          Int
+  targetQty          Int
+  ruleSnapshot       Json
+  reason             String
+  actorId            String
+  actor              User           @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  createdAt          DateTime       @default(now())
+
+  @@index([createdAt])
+  @@index([sourceProductId])
+  @@index([targetProductId])
 }

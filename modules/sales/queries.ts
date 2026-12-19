@@ -369,7 +369,7 @@ export async function getDashboardSummary(
     voidedAgg,
     activeProductsCount,
     totalProductsCount,
-    lowStockProductsCount,
+    lowStockRows,
     recentSales,
   ] = await Promise.all([
     prisma.sale.aggregate({
@@ -384,7 +384,11 @@ export async function getDashboardSummary(
     }),
     prisma.product.count({ where: { active: true } }),
     prisma.product.count(),
-    prisma.product.count({ where: { active: true, stockQty: { lte: 5 } } }),
+    prisma.$queryRaw<Array<{ count: bigint | number }>>`
+      SELECT COUNT(*)::bigint AS count
+      FROM "Product"
+      WHERE "active" = true AND "stockQty" <= "lowStockThreshold"
+    `,
     prisma.sale.findMany({
       select: {
         id: true,
@@ -398,6 +402,8 @@ export async function getDashboardSummary(
       take: 5,
     }),
   ]);
+
+  const lowStockProductsCount = Number(lowStockRows[0]?.count ?? 0);
 
   return {
     dateStr,

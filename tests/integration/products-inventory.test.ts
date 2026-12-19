@@ -49,6 +49,8 @@ describe("Products CRUD & Inventory Movements integration", () => {
         "StockReceiptItem",
         "StockReceipt",
         "Supplier",
+        "StockConversion",
+        "ConversionRule",
         "Product",
         "StoreSettings",
         "User"

@@ -24,6 +24,8 @@ test.beforeEach(async () => {
         "StockReceiptItem",
         "StockReceipt",
         "Supplier",
+        "StockConversion",
+        "ConversionRule",
         "Product",
         "StoreSettings",
         "User"
@@ -85,7 +87,7 @@ test("healthcheck, manager setup, cashier RBAC, atomic POS checkout, persistence
   await page.getByPlaceholder("e.g. Chiffon Cake Pandan").fill("E2E Pandan Cake");
   await page.getByPlaceholder("e.g. Cake").fill("Cake");
   await page.getByPlaceholder("e.g. 165.00").fill("150.00");
-  await page.locator('input[type="number"]').fill("5");
+  await page.locator('input[type="number"]').last().fill("5");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(
     page.getByRole("cell", { name: "E2E Pandan Cake" }),
