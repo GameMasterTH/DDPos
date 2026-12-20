@@ -192,25 +192,25 @@ describe("Cashier Shifts & Cash Drawer integration", () => {
       openingStock: 10,
     });
 
-    // Opening cash: 100000
-    const shift = await openShift(prisma, cashierActor, {
+    // Opening cash: 100000 (manager operates this shift drawer and handles the void refund)
+    const shift = await openShift(prisma, managerActor, {
       requestId: "req-open-calc-001",
       openingCashMinor: 100000,
     });
 
     // Cash sales: 30000 (20000 + 10000)
-    await checkoutSale(prisma, cashierActor, {
+    await checkoutSale(prisma, managerActor, {
       requestId: "req-sale-calc-001",
       items: [{ productId: product.id, qty: 2, expectedPriceMinor: 10000 }],
       cashReceivedMinor: 25000,
     });
-    const refundableSale = await checkoutSale(prisma, cashierActor, {
+    const refundableSale = await checkoutSale(prisma, managerActor, {
       requestId: "req-sale-calc-002",
       items: [{ productId: product.id, qty: 1, expectedPriceMinor: 10000 }],
       cashReceivedMinor: 10000,
     });
 
-    // Confirmed cash refund in same shift: -10000
+    // Confirmed cash refund in same shift (voiding actor's open drawer): -10000
     await voidSale(prisma, managerActor, {
       saleId: refundableSale.saleId,
       reason: "Customer changed mind",
@@ -218,13 +218,13 @@ describe("Cashier Shifts & Cash Drawer integration", () => {
     });
 
     // Cash in: +20000, Cash out: -5000
-    await recordCashMovement(prisma, cashierActor, {
+    await recordCashMovement(prisma, managerActor, {
       shiftId: shift.id,
       type: "CASH_IN",
       amountMinor: 20000,
       reason: "Change float top-up",
     });
-    await recordCashMovement(prisma, cashierActor, {
+    await recordCashMovement(prisma, managerActor, {
       shiftId: shift.id,
       type: "CASH_OUT",
       amountMinor: 5000,
@@ -233,7 +233,7 @@ describe("Cashier Shifts & Cash Drawer integration", () => {
 
     // Expected: 100000 + 30000 - 10000 + 20000 - 5000 = 135000
     // Counted: 134000 -> Difference: -1000
-    const closed = await closeShift(prisma, cashierActor, {
+    const closed = await closeShift(prisma, managerActor, {
       shiftId: shift.id,
       closeRequestId: "req-close-calc-001",
       countedCashMinor: 134000,
@@ -352,13 +352,13 @@ describe("Cashier Shifts & Cash Drawer integration", () => {
     });
     expect(closedShiftA.expectedCashMinor).toBe(62000);
 
-    // Shift B opened for the cashier
-    const shiftB = await openShift(prisma, cashierActor, {
+    // Shift B opened for the voiding manager (explicit drawer paying the cash refund)
+    const shiftB = await openShift(prisma, managerActor, {
       requestId: "req-open-shift-B-001",
       openingCashMinor: 40000,
     });
 
-    // Manager (no open shift) voids Shift A's sale while cashier's Shift B is open
+    // Manager voids Shift A's sale while Shift B (manager's drawer) is open
     await voidSale(prisma, managerActor, {
       saleId: saleA.saleId,
       reason: "Next-shift customer refund",
@@ -380,7 +380,7 @@ describe("Cashier Shifts & Cash Drawer integration", () => {
     // Shift B deducts the confirmed cash refund
     const { activeShift: currentShiftB } = await listShifts(
       prisma,
-      cashierActor,
+      managerActor,
     );
     expect(currentShiftB?.id).toBe(shiftB.id);
     expect(currentShiftB?.confirmedCashRefundsMinor).toBe(12000);

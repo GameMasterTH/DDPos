@@ -61,6 +61,7 @@ export default function ShiftsClient({
   );
   const [movementAmountInput, setMovementAmountInput] = useState("");
   const [movementReason, setMovementReason] = useState("");
+  const movementRequestIdRef = useRef<string | null>(null);
 
   // Close shift form + confirmation modal
   const [countedCashInput, setCountedCashInput] = useState("");
@@ -150,10 +151,16 @@ export default function ShiftsClient({
       return;
     }
 
+    if (!movementRequestIdRef.current) {
+      movementRequestIdRef.current = crypto.randomUUID();
+    }
+    const requestId = movementRequestIdRef.current;
+
     startTransition(async () => {
       try {
         const result = await recordCashMovementAction({
           shiftId: activeShift.id,
+          requestId,
           type: movementType,
           amountMinor,
           reason,
@@ -164,6 +171,7 @@ export default function ShiftsClient({
           return;
         }
 
+        movementRequestIdRef.current = null;
         setMovementAmountInput("");
         setMovementReason("");
         setFeedback({
@@ -432,13 +440,14 @@ export default function ShiftsClient({
                       id="movement-type"
                       value={movementType}
                       disabled={isPending}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        movementRequestIdRef.current = null;
                         setMovementType(
                           e.target.value === "CASH_OUT"
                             ? "CASH_OUT"
                             : "CASH_IN",
-                        )
-                      }
+                        );
+                      }}
                       className="w-full border rounded-lg px-3 py-2.5 min-h-[44px] bg-white">
                       <option value="CASH_IN">Cash In (CASH_IN)</option>
                       <option value="CASH_OUT">Cash Out (CASH_OUT)</option>
@@ -458,7 +467,10 @@ export default function ShiftsClient({
                       placeholder="e.g. 200.00"
                       value={movementAmountInput}
                       disabled={isPending}
-                      onChange={(e) => setMovementAmountInput(e.target.value)}
+                      onChange={(e) => {
+                        movementRequestIdRef.current = null;
+                        setMovementAmountInput(e.target.value);
+                      }}
                       className="w-full border rounded-lg px-3 py-2.5 min-h-[44px] text-right font-semibold"
                     />
                   </div>
@@ -476,7 +488,10 @@ export default function ShiftsClient({
                     placeholder="e.g. Change float top-up or petty cash expense"
                     value={movementReason}
                     disabled={isPending}
-                    onChange={(e) => setMovementReason(e.target.value)}
+                    onChange={(e) => {
+                      movementRequestIdRef.current = null;
+                      setMovementReason(e.target.value);
+                    }}
                     className="w-full border rounded-lg px-3 py-2.5 min-h-[44px]"
                   />
                 </div>

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Prisma, PrismaClient, Shift } from "@/generated/prisma/client";
 import { assertPermission, hasPermission } from "@/lib/server/authorization";
 import { AppError } from "@/lib/server/errors";
@@ -88,6 +89,46 @@ function isUniqueConstraintError(err: unknown): boolean {
       "code" in err &&
       (err as { code?: string }).code === "P2002",
   );
+}
+
+function computeCashMovementFingerprint(input: {
+  shiftId: string;
+  type: string;
+  amountMinor: number;
+  reason: string;
+}): string {
+  const canonical = JSON.stringify({
+    shiftId: input.shiftId,
+    type: input.type,
+    amountMinor: input.amountMinor,
+    reason: input.reason,
+  });
+  return createHash("sha256").update(canonical).digest("hex");
+}
+
+async function lockShiftForUpdate(
+  tx: Prisma.TransactionClient,
+  shiftId: string,
+): Promise<{
+  id: string;
+  cashierId: string;
+  status: "OPEN" | "CLOSED";
+  openingCashMinor: number;
+} | null> {
+  const rows = await tx.$queryRaw<
+    Array<{
+      id: string;
+      cashierId: string;
+      status: "OPEN" | "CLOSED";
+      openingCashMinor: number;
+    }>
+  >`
+    SELECT "id", "cashierId", "status", "openingCashMinor"
+    FROM "Shift"
+    WHERE "id" = ${shiftId}
+    FOR UPDATE
+  `;
+  return rows[0] ?? null;
 }
 
 export async function computeShiftDrawerTotals(
@@ -295,71 +336,114 @@ export async function recordCashMovement(
 
   const input = parseOrThrow(recordCashMovementSchema.safeParse(rawInput));
 
-  return prisma.$transaction(async (tx) => {
-    const shift = await tx.shift.findUnique({
-      where: { id: input.shiftId },
-      select: { id: true, cashierId: true, status: true },
-    });
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const fingerprint = input.requestId
+        ? computeCashMovementFingerprint(input)
+        : null;
 
-    if (!shift) {
-      throw new AppError("NOT_FOUND", "Shift not found.");
-    }
+      if (input.requestId) {
+        const existing = await tx.cashMovement.findUnique({
+          where: { requestId: input.requestId },
+          include: {
+            actor: {
+              select: { username: true },
+            },
+          },
+        });
 
-    if (actor.role !== "MANAGER" && shift.cashierId !== actor.id) {
-      throw new AppError(
-        "FORBIDDEN",
-        "You do not have permission to record cash movements for this shift.",
-      );
-    }
+        if (existing) {
+          if (
+            existing.actorId !== actor.id ||
+            existing.requestFingerprint !== fingerprint
+          ) {
+            throw new AppError(
+              "CONFLICT",
+              "This cash movement request ID was already used with different details.",
+            );
+          }
+          return {
+            id: existing.id,
+            shiftId: existing.shiftId,
+            type: existing.type,
+            amountMinor: existing.amountMinor,
+            reason: existing.reason,
+            actorId: existing.actorId,
+            actorUsername: existing.actor.username,
+            createdAt: existing.createdAt.toISOString(),
+          };
+        }
+      }
 
-    if (shift.status !== "OPEN") {
-      throw new AppError(
-        "CONFLICT",
-        "Cannot add cash movement to a closed shift.",
-      );
-    }
+      const shift = await lockShiftForUpdate(tx, input.shiftId);
 
-    const movement = await tx.cashMovement.create({
-      data: {
-        shiftId: shift.id,
-        type: input.type,
-        amountMinor: input.amountMinor,
-        reason: input.reason,
-        actorId: actor.id,
-      },
-      include: {
-        actor: {
-          select: { username: true },
+      if (!shift) {
+        throw new AppError("NOT_FOUND", "Shift not found.");
+      }
+
+      if (actor.role !== "MANAGER" && shift.cashierId !== actor.id) {
+        throw new AppError(
+          "FORBIDDEN",
+          "You do not have permission to record cash movements for this shift.",
+        );
+      }
+
+      if (shift.status !== "OPEN") {
+        throw new AppError(
+          "CONFLICT",
+          "Cannot add cash movement to a closed shift.",
+        );
+      }
+
+      const movement = await tx.cashMovement.create({
+        data: {
+          shiftId: shift.id,
+          requestId: input.requestId ?? null,
+          requestFingerprint: fingerprint,
+          type: input.type,
+          amountMinor: input.amountMinor,
+          reason: input.reason,
+          actorId: actor.id,
         },
-      },
-    });
-
-    await tx.auditLog.create({
-      data: {
-        actorId: actor.id,
-        action: "SHIFT_CASH_MOVEMENT",
-        entityType: "Shift",
-        entityId: shift.id,
-        metadata: {
-          movementId: movement.id,
-          type: movement.type,
-          amountMinor: movement.amountMinor,
-          reason: movement.reason,
+        include: {
+          actor: {
+            select: { username: true },
+          },
         },
-      },
-    });
+      });
 
-    return {
-      id: movement.id,
-      shiftId: movement.shiftId,
-      type: movement.type,
-      amountMinor: movement.amountMinor,
-      reason: movement.reason,
-      actorId: movement.actorId,
-      actorUsername: movement.actor.username,
-      createdAt: movement.createdAt.toISOString(),
-    };
-  });
+      await tx.auditLog.create({
+        data: {
+          actorId: actor.id,
+          action: "SHIFT_CASH_MOVEMENT",
+          entityType: "Shift",
+          entityId: shift.id,
+          metadata: {
+            movementId: movement.id,
+            type: movement.type,
+            amountMinor: movement.amountMinor,
+            reason: movement.reason,
+          },
+        },
+      });
+
+      return {
+        id: movement.id,
+        shiftId: movement.shiftId,
+        type: movement.type,
+        amountMinor: movement.amountMinor,
+        reason: movement.reason,
+        actorId: movement.actorId,
+        actorUsername: movement.actor.username,
+        createdAt: movement.createdAt.toISOString(),
+      };
+    });
+  } catch (err) {
+    if (isUniqueConstraintError(err)) {
+      throw new AppError("CONFLICT", "Duplicate cash movement request.");
+    }
+    throw err;
+  }
 }
 
 export async function closeShift(
@@ -387,39 +471,51 @@ export async function closeShift(
             "You do not have permission to view this shift.",
           );
         }
+
+        const expectedCloseNote = input.closeNote ? input.closeNote : null;
+        if (
+          existingByCloseRequest.id !== input.shiftId ||
+          existingByCloseRequest.closedById !== actor.id ||
+          existingByCloseRequest.countedCashMinor !== input.countedCashMinor ||
+          (existingByCloseRequest.closeNote ?? null) !== expectedCloseNote
+        ) {
+          throw new AppError(
+            "CONFLICT",
+            "This close request ID was already used with different details.",
+          );
+        }
+
         return buildShiftSummary(tx, existingByCloseRequest);
       }
 
-      const shift = await tx.shift.findUnique({
-        where: { id: input.shiftId },
-      });
+      const locked = await lockShiftForUpdate(tx, input.shiftId);
 
-      if (!shift) {
+      if (!locked) {
         throw new AppError("NOT_FOUND", "Shift not found.");
       }
 
-      if (actor.role !== "MANAGER" && shift.cashierId !== actor.id) {
+      if (actor.role !== "MANAGER" && locked.cashierId !== actor.id) {
         throw new AppError(
           "FORBIDDEN",
           "You do not have permission to close this shift.",
         );
       }
 
-      if (shift.status !== "OPEN") {
+      if (locked.status !== "OPEN") {
         throw new AppError("CONFLICT", "This shift is already closed.");
       }
 
       const totals = await computeShiftDrawerTotals(
         tx,
-        shift.id,
-        shift.openingCashMinor,
+        locked.id,
+        locked.openingCashMinor,
       );
       const differenceMinor = input.countedCashMinor - totals.expectedCashMinor;
       const closedAt = new Date();
       const closeNote = input.closeNote ? input.closeNote : null;
 
       const updated = await tx.shift.updateMany({
-        where: { id: shift.id, status: "OPEN" },
+        where: { id: locked.id, status: "OPEN" },
         data: {
           status: "CLOSED",
           closeRequestId: input.closeRequestId,
@@ -441,7 +537,7 @@ export async function closeShift(
           actorId: actor.id,
           action: "SHIFT_CLOSED",
           entityType: "Shift",
-          entityId: shift.id,
+          entityId: locked.id,
           metadata: {
             closeRequestId: input.closeRequestId,
             expectedCashMinor: totals.expectedCashMinor,
@@ -453,7 +549,7 @@ export async function closeShift(
       });
 
       const closedShift = await tx.shift.findUniqueOrThrow({
-        where: { id: shift.id },
+        where: { id: locked.id },
       });
 
       return buildShiftSummary(tx, closedShift);

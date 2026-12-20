@@ -25,6 +25,7 @@ export interface ProductDTO {
   unitName: string;
   variantGroup: string | null;
   lowStockThreshold: number;
+  isBundle?: boolean;
   active: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -54,6 +55,7 @@ const PRODUCT_SELECT = {
   unitName: true,
   variantGroup: true,
   lowStockThreshold: true,
+  isBundle: true,
   active: true,
   createdAt: true,
   updatedAt: true,
@@ -150,17 +152,52 @@ export async function listProducts(
   };
 }
 
+function computeBundleAvailability(
+  components: Array<{
+    qty: number;
+    componentProduct: { stockQty: number; active: boolean };
+  }>,
+): number {
+  if (components.length === 0) return 0;
+  let minAvail = Number.MAX_SAFE_INTEGER;
+  for (const comp of components) {
+    if (!comp.componentProduct.active || comp.qty <= 0) {
+      return 0;
+    }
+    const avail = Math.floor(comp.componentProduct.stockQty / comp.qty);
+    if (avail < minAvail) minAvail = avail;
+  }
+  return minAvail === Number.MAX_SAFE_INTEGER ? 0 : Math.max(0, minAvail);
+}
+
 export async function listActiveProductsForPos(
   prisma: PrismaClient,
   actor: AuthUser | null | undefined,
 ): Promise<ProductDTO[]> {
   assertPermission(actor, "products:read");
 
-  return prisma.product.findMany({
+  const products = await prisma.product.findMany({
     where: { active: true },
-    select: PRODUCT_SELECT,
+    select: {
+      ...PRODUCT_SELECT,
+      bundleComponents: {
+        select: {
+          qty: true,
+          componentProduct: {
+            select: { stockQty: true, active: true },
+          },
+        },
+      },
+    },
     orderBy: [{ name: "asc" }],
   });
+
+  return products.map(({ bundleComponents, ...product }) => ({
+    ...product,
+    stockQty: product.isBundle
+      ? computeBundleAvailability(bundleComponents)
+      : product.stockQty,
+  }));
 }
 
 export async function lookupActiveProductBySku(
@@ -176,7 +213,17 @@ export async function lookupActiveProductBySku(
     where: {
       sku: { equals: input.sku, mode: "insensitive" },
     },
-    select: PRODUCT_SELECT,
+    select: {
+      ...PRODUCT_SELECT,
+      bundleComponents: {
+        select: {
+          qty: true,
+          componentProduct: {
+            select: { stockQty: true, active: true },
+          },
+        },
+      },
+    },
   });
 
   if (!product) {
@@ -187,11 +234,19 @@ export async function lookupActiveProductBySku(
     throw new AppError("CONFLICT", "This product is inactive and cannot be sold.");
   }
 
-  if (product.stockQty <= 0) {
+  const { bundleComponents, ...productWithoutBundleComponents } = product;
+  const effectiveStockQty = product.isBundle
+    ? computeBundleAvailability(bundleComponents)
+    : product.stockQty;
+
+  if (effectiveStockQty <= 0) {
     throw new AppError("OUT_OF_STOCK", "This product is currently out of stock.");
   }
 
-  return product;
+  return {
+    ...productWithoutBundleComponents,
+    stockQty: effectiveStockQty,
+  };
 }
 
 export async function createProduct(

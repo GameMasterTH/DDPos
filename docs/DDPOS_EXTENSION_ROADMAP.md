@@ -392,6 +392,17 @@ integer satang, idempotency, audit trail และ transactional integrity เ�
 
 ## 8. Audit & Evidence
 
+- **Implementation Status (updated 2026-12-20, verified on `main` + stabilization pass):**
+  - **Phase 0 (`DDPOS-008`) — DONE (`19413a2`)**: Isolated PostgreSQL GitHub Actions CI, `prisma@7.10.1` pin, recursive log redaction fix, `Daily Dolly Pos v0.1.0` / `daily-dolly-pos` branding alignment, `docs/OPERATIONS_RUNBOOK.md`.
+  - **Phase 1 (`DDPOS-009`) — DONE (`2b34076`)**: Category filter chips, server-authoritative `Enter` SKU lookup, cart ergonomics, `PRICE_CHANGED`/`OUT_OF_STOCK` live recovery. Separate `Product.barcode` is **optional backlog** (not a release blocker; store has no barcode scanner).
+  - **Phase 2 (`DDPOS-010`) — DONE (`0339f2b`)**: Reprint `สำเนา (REPRINT)` indicator, A4 default + optional `58mm`/`80mm` terminal print CSS. **Physical thermal printer test = `BLOCKED`** (no hardware).
+  - **Phase 3 (`DDPOS-011`) — DEFERRED (`idea`)**: Store remains **CASH-only** per owner decision.
+  - **Phase 4 (`DDPOS-012`) — DONE (`41e91a1` + P0/P1 stabilization)**: `Shift` & `CashMovement` with `FOR UPDATE` shift row locking across checkout/close/cash-movement/void, idempotent `openRequestId`/`closeRequestId`/`CashMovement.requestId`, canonical payload replay checks, and explicit `OUT_OF_SHIFT_MANAGER` refund audit channel (never guessing original cashier's drawer).
+  - **Phase 5 (`DDPOS-013`) — DONE (`853adb3` + P0 stabilization)**: `RepeatableRead` sales-date reports in `Asia/Bangkok` (`("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Bangkok'`), net line revenue (`COALESCE(netLineTotalMinor, lineTotalMinor)`), gross/discount/net summary, and formula-safe Thai UTF-8 BOM CSV export.
+  - **Phase 6 (`DDPOS-014`) — DONE (`cfab686`)**: Supplier directory, `StockReceipt` draft/post/cancel workflow, atomic `InventoryMovement` reconciliation, low-stock reorder list, virtual bundle SKU guard.
+  - **Phase 7 (`DDPOS-015`) — DONE (`1efd0bf`)**: `unitName`, `variantGroup`, per-SKU `lowStockThreshold`, `ConversionRule`/`StockConversion`, atomic conversions with virtual bundle SKU guard.
+  - **Phase 8 (`DDPOS-016`) — DONE (`91358ab` + P1 stabilization)**: Non-stacking Buy-4-Get-1 & basis-point Percent promotions, `SaleDiscount` snapshots, virtual-SKU bundles with derived POS availability (`min(floor(componentStock / qty))`), inactive-component guards, two-way nested bundle lock/prevention, and direct stock/receipt/conversion blocks on virtual SKUs.
+
 - Revision 1.1: เพิ่ม Phase 7/8 จากแนวคิด Tiny ที่สรุปไว้ในการสนทนาก่อนหน้า; ไม่ได้ตรวจ Tiny source ใหม่ในรอบนี้. Unit conversion, variants, bundles และ configurable thresholds เป็นข้อเสนอเพิ่มเติมของแผน ไม่ใช่ feature parity ที่ยืนยันแล้ว.
 
 - **VERIFIED (static):** GitHub repository tree, `README.md`, `package.json`, `AGENTS.md`, `prisma/schema.prisma`, ตัวอย่าง services/components และ tests; ไม่ได้แก้ Repository

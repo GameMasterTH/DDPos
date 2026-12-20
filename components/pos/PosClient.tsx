@@ -26,6 +26,7 @@ export type PosProduct = {
   stockQty: number;
   unitName?: string;
   lowStockThreshold?: number;
+  isBundle?: boolean;
 };
 
 type CartItem = PosProduct & {
@@ -96,6 +97,7 @@ function reconcileCartWithProducts(
       stockQty: fresh.stockQty,
       unitName: fresh.unitName,
       lowStockThreshold: fresh.lowStockThreshold,
+      isBundle: fresh.isBundle,
       quantity: nextQty,
     });
   }
@@ -620,9 +622,16 @@ export default function PosClient({
                         {product.sku}
                         {showUnit ? ` · ${product.unitName}` : ""}
                       </p>
-                      <span className="text-xs text-gray-500 font-medium">
-                        {product.category}
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {product.isBundle && (
+                          <span className="text-[11px] px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 font-medium">
+                            Bundle
+                          </span>
+                        )}
+                        <span className="text-xs text-gray-500 font-medium">
+                          {product.category}
+                        </span>
+                      </div>
                     </div>
 
                     <p className="text-blue-600 font-bold mt-2">

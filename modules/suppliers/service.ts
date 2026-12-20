@@ -374,15 +374,22 @@ export async function createStockReceiptDraft(
 
       const products = await tx.product.findMany({
         where: { id: { in: productIds } },
-        select: { id: true, sku: true, name: true },
+        select: { id: true, sku: true, name: true, isBundle: true },
       });
 
       const productMap = new Map(products.map((p) => [p.id, p]));
       for (const item of mergedItems) {
-        if (!productMap.has(item.productId)) {
+        const product = productMap.get(item.productId);
+        if (!product) {
           throw new AppError(
             "NOT_FOUND",
             `Product not found: ${item.productId}.`,
+          );
+        }
+        if (product.isBundle) {
+          throw new AppError(
+            "CONFLICT",
+            `Cannot receive stock for virtual bundle SKU "${product.sku}".`,
           );
         }
       }

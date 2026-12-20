@@ -1,15 +1,26 @@
-# Marvelle POS (DDPos) — Core MVP
+# DDPos (Daily Dolly Pos)
 
-Single-store Point of Sale system for **Marvelle Cake** built with **Next.js 16 (App Router + Turbopack)**, **React 19**, **Tailwind CSS v4**, **TypeScript**, and **PostgreSQL 18 + Prisma `7.10.1` (`@prisma/adapter-pg`)**.
+Single-store, **CASH-only** Point of Sale system built with **Next.js 16 (App Router + Turbopack)**, **React 19**, **Tailwind CSS v4**, **TypeScript**, and **PostgreSQL 18 + Prisma `7.10.1` (`@prisma/adapter-pg`)**.
 
-## Core Capabilities
+## Implemented Capabilities
 
 - **Currency & Timezone**: **THB (`฿`)** stored strictly as integer minor units (**satang = baht × 100**, zero floating-point math) and **`Asia/Bangkok`** timezone.
-- **Custom Session Auth & RBAC**: Prisma `User` + `Session` (SHA-256 hashed 256-bit opaque token cookies, `HttpOnly`, `SameSite=Lax`, `Secure` in production), Node.js built-in `crypto.scrypt` password hashing, login rate limiting, Next.js 16 `proxy.ts` + server-side DAL/Server Action RBAC (`MANAGER` vs `CASHIER`), and last-active-manager protection.
-- **Products & Inventory**: PostgreSQL-backed Product CRUD (SKU uniqueness, search, status filter, pagination, deactivate instead of hard delete) and atomic non-negative stock adjustments with `InventoryMovement` and `AuditLog`.
-- **Atomic POS Checkout & Immutable Receipts**: Single-transaction checkout with server-authoritative pricing (`PRICE_CHANGED`), ordered conditional stock guards (`stockQty >= qty`), bounded deadlock/serialization retries, `requestId` + SHA-256 fingerprint idempotency, cash received/change, and immutable receipt snapshots with A4 print CSS.
-- **Transactions, Void & Dashboard**: Paginated/filtered transaction history (cashiers scoped to own sales), immutable receipt reprints, Manager-only single-void with cash refund confirmation and atomic stock reversal, and real PostgreSQL Dashboard aggregates in `Asia/Bangkok`.
-- **Store Settings & Health Check**: Audited store/receipt settings with currency lock after first sale, structured JSON logging with secret redaction, and `GET /api/health` database readiness probe.
+- **Custom Session Auth & RBAC**: Prisma `User` + `Session` (SHA-256 hashed 256-bit opaque token cookies, `HttpOnly`, `SameSite=Lax`, `Secure` in production), Node.js built-in `crypto.scrypt` password hashing, single-process in-memory login rate limiting, Next.js 16 `proxy.ts` + server-side DAL/Server Action RBAC (`MANAGER` vs `CASHIER`), and last-active-manager protection.
+- **Products, Units & Variants**: PostgreSQL-backed Product CRUD (`SKU` uniqueness, `unitName`, `variantGroup`, configurable per-SKU `lowStockThreshold`, search, status filter, pagination, deactivate instead of hard delete) and atomic stock adjustments/ledger (`InventoryMovement` + `AuditLog`). Dedicated `Product.barcode` is intentionally not enabled (optional backlog; store has no barcode scanner).
+- **Atomic Stock Conversion (`/products`)**: Manager-confirmed conversions (e.g., 1 whole cake → 8 slices) with deterministic lock order, conditional stock guards, idempotency fingerprints, and immutable `ruleSnapshot` entries on the shared `InventoryMovement` ledger.
+- **Supplier & Stock Receiving (`/receiving`)**: Manager-only supplier directory, `DRAFT → RECEIVED / CANCELLED` receiving documents, idempotent draft/posting, immutable posted receipts, and per-SKU low-stock reorder list (cost never overwrites retail price or historical sales).
+- **POS Checkout & Receipts (`/pos`, `/transactions`)**: Category filter chips, server-authoritative `Enter` SKU lookup, live `PRICE_CHANGED`/`OUT_OF_STOCK` recovery, atomic checkout with `requestId` + versioned fingerprint idempotency, immutable receipts with **`สำเนา (REPRINT)`** badge, and **A4 default** print layout (optional `58mm`/`80mm` terminal CSS layouts; physical thermal printer verification = `BLOCKED`).
+- **Promotions & Virtual Bundles (`/promotions`)**: Server-authoritative non-stacking **Buy-4-Get-1** and basis-point percent discounts with `SaleDiscount` snapshots, plus virtual-SKU bundles whose POS availability is derived from active component stock (`min(floor(componentStock / qty))`) and which never create phantom stock.
+- **Cashier Shifts & Cash Drawer (`/shifts`)**: CASH-only shifts with partial unique one-open-shift-per-cashier constraint, `SELECT ... FOR UPDATE` shift row locking across checkout/close/cash-movement/void, idempotent `openRequestId`/`closeRequestId`/`CashMovement.requestId`, cross-shift void attribution (never guessing another cashier's drawer; out-of-shift Manager refunds recorded explicitly as `OUT_OF_SHIFT_MANAGER`), and Manager-only audit reconciliation notes on closed shifts.
+- **Sales Reports & CSV Export (`/reports`)**: Manager-only `RepeatableRead` sales-date reports grouped in `Asia/Bangkok` (UTC `timestamp without time zone` → `Asia/Bangkok`), net revenue per product/category (`COALESCE(netLineTotalMinor, lineTotalMinor)`), gross/discount/net summary, and UTF-8 BOM formula-safe CSV export (`GET /api/reports/export`).
+- **Store Settings & Health Check (`/settings`, `/api/health`)**: Audited store/receipt settings with currency lock after first sale, structured JSON logging with recursive secret redaction, and `GET /api/health` readiness probe.
+
+## Known Scope & Constraints
+
+- **CASH-only**: Bank transfer / PromptPay (`DDPOS-011`, Phase 3) is **deferred** until approved.
+- **Printing**: **A4 default**; physical thermal printer hardware test (`58mm`/`80mm`) is **`BLOCKED`** until hardware is available.
+- **Barcode**: Separate `Product.barcode` field is optional backlog (store uses manual search / `SKU` `Enter` lookup).
+- **No Offline Mode**: PostgreSQL must be reachable before checkout.
 
 ---
 
@@ -105,11 +116,14 @@ Store encrypted backup copies off-host according to your store's RPO/RTO schedul
 
 ## 7. Verification Commands
 
+> **Warning:** `npm run test:integration` and `npm run test:e2e` execute `TRUNCATE ... CASCADE`. Always verify `TEST_DATABASE_URL` points strictly to isolated **`ddpos_test`**.
+
 ```powershell
 npm run lint
 npx tsc --noEmit
 npm run test
 npm run test:integration
+npm run test:e2e   # after npm run build
 npm run build
 npm audit
 ```

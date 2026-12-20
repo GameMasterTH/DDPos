@@ -355,11 +355,18 @@ export async function checkoutSale(
           );
         }
 
-        // 1b. Require an open shift for CASHIER; attach open shift if present for MANAGER
-        const openShift = await tx.shift.findFirst({
-          where: { cashierId: actor.id, status: "OPEN" },
-          select: { id: true },
-        });
+        // 1b. Require an open shift for CASHIER; lock open shift if present to serialize with shift close
+        const openShiftRows = await tx.$queryRaw<
+          Array<{ id: string; status: "OPEN" | "CLOSED" }>
+        >`
+          SELECT "id", "status"
+          FROM "Shift"
+          WHERE "cashierId" = ${actor.id} AND "status" = 'OPEN'
+          ORDER BY "id" ASC
+          FOR UPDATE
+        `;
+        const openShift =
+          openShiftRows[0]?.status === "OPEN" ? openShiftRows[0] : null;
 
         if (actor.role === "CASHIER" && !openShift) {
           throw new AppError(
@@ -406,6 +413,7 @@ export async function checkoutSale(
                     sku: true,
                     name: true,
                     stockQty: true,
+                    active: true,
                   },
                 },
               },
@@ -491,6 +499,12 @@ export async function checkoutSale(
             }
 
             bundleComponentsSnapshot = product.bundleComponents.map((comp) => {
+              if (!comp.componentProduct.active) {
+                throw new AppError(
+                  "CONFLICT",
+                  `Bundle "${product.name}" contains an inactive component "${comp.componentProduct.name}".`,
+                );
+              }
               const componentQty = comp.qty * item.qty;
               stockDecrementPlan.set(
                 comp.componentProductId,

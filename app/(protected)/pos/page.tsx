@@ -24,6 +24,7 @@ export default async function PosPage() {
         stockQty: p.stockQty,
         unitName: p.unitName,
         lowStockThreshold: p.lowStockThreshold,
+        isBundle: p.isBundle,
       }))}
       cashierName={session.user.username}
       openShift={openShift}

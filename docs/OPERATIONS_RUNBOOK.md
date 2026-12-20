@@ -108,8 +108,9 @@ Current consistent naming convention across the repository (historical `Sale.sto
 
 ---
 
-## 7. Known Dependency Audit Finding (`npm audit`, Phase 0)
+## 7. Dependency Audit Finding (`npm audit` — Resolved)
 
-- `npm audit` and `npm audit --omit=dev` currently report **3 high** advisories in the transitive Prisma CLI chain: `effect <=3.22.0` → `@prisma/config >=6.13.0-dev.1` → `prisma >=6.13.0-dev.1` (**GHSA-7589-6fvf-x4pw**, ReDoS in `Schema.TemplateLiteral` compiled regex).
-- **Do NOT run `npm audit fix --force`**: it attempts a breaking downgrade to `prisma@6.12.0`, violating the `prisma@7.10.1` pin (Brain Note `f345dadd`).
-- Exposure note: `prisma` is a CLI/build-time tool in `devDependencies` (appearing under `--omit=dev` via `@prisma/client`'s peer/deduped edge), and DDPos does not compile untrusted user input with `effect`'s `Schema.TemplateLiteral` at runtime. Re-evaluate only when a `7.x` patch of `prisma` / `@prisma/config` updates `effect`.
+- Previously, `npm audit` and `npm audit --omit=dev` reported **3 high** advisories in the transitive Prisma CLI chain: `effect <=3.22.0` → `@prisma/config >=6.13.0-dev.1` → `prisma >=6.13.0-dev.1` (**GHSA-7589-6fvf-x4pw**, ReDoS in `Schema.TemplateLiteral` compiled regex).
+- **Resolved via `package.json` override**: `"overrides": { "effect": "3.22.6" }` upgrades only `effect` from `3.20.0` to `3.22.6` while keeping `prisma`, `@prisma/client`, and `@prisma/adapter-pg` strictly pinned at **`7.10.1`** (Brain Note `f345dadd`).
+- **Do NOT run `npm audit fix --force`**: still never downgrade/upgrade Prisma across major versions away from `7.10.1`.
+- Verification: `npm audit` reports `found 0 vulnerabilities` (exit `0`), `npx prisma validate` succeeds, and `npm run db:generate` generates Prisma Client `7.10.1` cleanly. Remove the override only once a `7.x` patch of `prisma` / `@prisma/config` updates `effect` natively to `>=3.22.1`.

@@ -52,11 +52,18 @@ export async function adjustStock(
   return prisma.$transaction(async (tx) => {
     const product = await tx.product.findUnique({
       where: { id: input.productId },
-      select: { id: true, sku: true, stockQty: true },
+      select: { id: true, sku: true, stockQty: true, isBundle: true },
     });
 
     if (!product) {
       throw new AppError("NOT_FOUND", "Product not found.");
+    }
+
+    if (product.isBundle) {
+      throw new AppError(
+        "CONFLICT",
+        "Cannot adjust stock directly on a virtual bundle SKU.",
+      );
     }
 
     if (input.delta < 0) {

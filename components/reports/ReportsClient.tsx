@@ -45,8 +45,9 @@ export default function ReportsClient({ report }: ReportsClientProps) {
         <div>
           <h1 className="text-5xl font-bold">Sales Reports</h1>
           <p className="text-gray-500 mt-2">
-            Showing {report.fromDate} to {report.toDate} ({DEFAULT_TIMEZONE}
-            ) · Schema v{report.schemaVersion}
+            Sales-date report grouped in {DEFAULT_TIMEZONE} ({report.fromDate}{" "}
+            to {report.toDate}) · distinct from refund-date cash drawer flow ·
+            Schema v{report.schemaVersion}
           </p>
         </div>
 
@@ -129,6 +130,12 @@ export default function ReportsClient({ report }: ReportsClientProps) {
             {report.summary.completedCount === 1 ? "order" : "orders"} (
             {formatThb(report.summary.completedSalesMinor)})
           </p>
+          {report.summary.completedDiscountMinor > 0 && (
+            <p className="mt-1 text-xs text-gray-500">
+              Gross: {formatThb(report.summary.completedGrossMinor)} · Discount:
+              -{formatThb(report.summary.completedDiscountMinor)}
+            </p>
+          )}
         </div>
 
         <div className="rounded-xl border bg-white p-6 shadow-sm">

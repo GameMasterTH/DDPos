@@ -187,15 +187,17 @@ model Shift {
 }
 
 model CashMovement {
-  id          String           @id @default(cuid())
-  shiftId     String
-  shift       Shift            @relation(fields: [shiftId], references: [id], onDelete: Restrict)
-  type        CashMovementType
-  amountMinor Int
-  reason      String
-  actorId     String
-  actor       User             @relation(fields: [actorId], references: [id], onDelete: Restrict)
-  createdAt   DateTime         @default(now())
+  id                 String           @id @default(cuid())
+  shiftId            String
+  shift              Shift            @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+  requestId          String?          @unique
+  requestFingerprint String?
+  type               CashMovementType
+  amountMinor        Int
+  reason             String
+  actorId            String
+  actor              User             @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  createdAt          DateTime         @default(now())
 
   @@index([shiftId, createdAt])
 }

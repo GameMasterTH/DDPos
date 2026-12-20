@@ -10,6 +10,8 @@ import { salesReportQuerySchema, type SalesReportQueryInput } from "./schema";
 export type { SalesCsvRow };
 
 export interface SalesReportSummaryDTO {
+  completedGrossMinor: number;
+  completedDiscountMinor: number;
   completedSalesMinor: number;
   completedCount: number;
   voidedSalesMinor: number;
@@ -119,6 +121,13 @@ function parseReportQuery(rawQuery?: SalesReportQueryInput): {
   return { fromDate, toDate, limit, startUtc, endUtcExclusive };
 }
 
+type RawCompletedSummaryRow = {
+  completedCount: bigint | number;
+  completedGrossMinor: bigint | number | null;
+  completedDiscountMinor: bigint | number | null;
+  completedSalesMinor: bigint | number | null;
+};
+
 type RawByDayRow = {
   date: string;
   completedCount: bigint | number;
@@ -172,168 +181,185 @@ export async function getSalesReport(
   const { fromDate, toDate, limit, startUtc, endUtcExclusive } =
     parseReportQuery(rawQuery);
 
-  const [
-    completedAgg,
-    voidedAgg,
-    byDayRows,
-    byProductRows,
-    byCategoryRows,
-    byCashierRows,
-    byShiftRows,
-  ] = await Promise.all([
-    prisma.sale.aggregate({
-      where: {
-        createdAt: { gte: startUtc, lt: endUtcExclusive },
-        status: "COMPLETED",
-      },
-      _count: { id: true },
-      _sum: { totalMinor: true },
-    }),
-    prisma.sale.aggregate({
-      where: {
-        createdAt: { gte: startUtc, lt: endUtcExclusive },
-        status: "VOIDED",
-      },
-      _count: { id: true },
-      _sum: { totalMinor: true },
-    }),
-    prisma.$queryRaw<RawByDayRow[]>`
-      SELECT
-        to_char("createdAt" AT TIME ZONE 'Asia/Bangkok', 'YYYY-MM-DD') AS "date",
-        COUNT(*) FILTER (WHERE "status" = 'COMPLETED') AS "completedCount",
-        COALESCE(SUM("totalMinor") FILTER (WHERE "status" = 'COMPLETED'), 0) AS "completedMinor",
-        COUNT(*) FILTER (WHERE "status" = 'VOIDED') AS "voidedCount",
-        COALESCE(SUM("totalMinor") FILTER (WHERE "status" = 'VOIDED'), 0) AS "voidedMinor"
-      FROM "Sale"
-      WHERE "createdAt" >= ${startUtc} AND "createdAt" < ${endUtcExclusive}
-      GROUP BY 1
-      ORDER BY 1 ASC
-      LIMIT 366
-    `,
-    prisma.$queryRaw<RawByProductRow[]>`
-      SELECT
-        si."productId" AS "productId",
-        si."skuSnapshot" AS "skuSnapshot",
-        si."nameSnapshot" AS "nameSnapshot",
-        COALESCE(SUM(si."qty"), 0) AS "qtySold",
-        COALESCE(SUM(si."lineTotalMinor"), 0) AS "revenueMinor"
-      FROM "SaleItem" si
-      INNER JOIN "Sale" s ON s."id" = si."saleId"
-      WHERE s."createdAt" >= ${startUtc}
-        AND s."createdAt" < ${endUtcExclusive}
-        AND s."status" = 'COMPLETED'
-      GROUP BY si."productId", si."skuSnapshot", si."nameSnapshot"
-      ORDER BY "revenueMinor" DESC, "qtySold" DESC
-      LIMIT ${limit}
-    `,
-    prisma.$queryRaw<RawByCategoryRow[]>`
-      SELECT
-        p."category" AS "category",
-        COALESCE(SUM(si."qty"), 0) AS "qtySold",
-        COALESCE(SUM(si."lineTotalMinor"), 0) AS "revenueMinor"
-      FROM "SaleItem" si
-      INNER JOIN "Sale" s ON s."id" = si."saleId"
-      INNER JOIN "Product" p ON p."id" = si."productId"
-      WHERE s."createdAt" >= ${startUtc}
-        AND s."createdAt" < ${endUtcExclusive}
-        AND s."status" = 'COMPLETED'
-      GROUP BY p."category"
-      ORDER BY "revenueMinor" DESC, "qtySold" DESC
-      LIMIT ${limit}
-    `,
-    prisma.$queryRaw<RawByCashierRow[]>`
-      SELECT
-        "cashierId" AS "cashierId",
-        "cashierNameSnapshot" AS "cashierNameSnapshot",
-        COUNT(*) FILTER (WHERE "status" = 'COMPLETED') AS "completedCount",
-        COALESCE(SUM("totalMinor") FILTER (WHERE "status" = 'COMPLETED'), 0) AS "completedMinor",
-        COUNT(*) FILTER (WHERE "status" = 'VOIDED') AS "voidedCount",
-        COALESCE(SUM("totalMinor") FILTER (WHERE "status" = 'VOIDED'), 0) AS "voidedMinor"
-      FROM "Sale"
-      WHERE "createdAt" >= ${startUtc} AND "createdAt" < ${endUtcExclusive}
-      GROUP BY "cashierId", "cashierNameSnapshot"
-      ORDER BY "completedMinor" DESC, "cashierNameSnapshot" ASC
-      LIMIT ${limit}
-    `,
-    prisma.$queryRaw<RawByShiftRow[]>`
-      SELECT
-        s."shiftId" AS "shiftId",
-        sh."cashierId" AS "cashierId",
-        sh."cashierNameSnapshot" AS "cashierNameSnapshot",
-        sh."status" AS "status",
-        sh."openedAt" AS "openedAt",
-        COUNT(*) FILTER (WHERE s."status" = 'COMPLETED') AS "completedCount",
-        COALESCE(SUM(s."totalMinor") FILTER (WHERE s."status" = 'COMPLETED'), 0) AS "completedMinor",
-        COUNT(*) FILTER (WHERE s."status" = 'VOIDED') AS "voidedCount",
-        COALESCE(SUM(s."totalMinor") FILTER (WHERE s."status" = 'VOIDED'), 0) AS "voidedMinor"
-      FROM "Sale" s
-      INNER JOIN "Shift" sh ON sh."id" = s."shiftId"
-      WHERE s."createdAt" >= ${startUtc}
-        AND s."createdAt" < ${endUtcExclusive}
-        AND s."shiftId" IS NOT NULL
-      GROUP BY s."shiftId", sh."cashierId", sh."cashierNameSnapshot", sh."status", sh."openedAt"
-      ORDER BY sh."openedAt" DESC
-      LIMIT ${limit}
-    `,
-  ]);
+  return prisma.$transaction(
+    async (tx) => {
+      const completedSummaryRows = await tx.$queryRaw<
+        RawCompletedSummaryRow[]
+      >`
+        SELECT
+          COUNT(*)::bigint AS "completedCount",
+          COALESCE(SUM(COALESCE("grossTotalMinor", "totalMinor")), 0)::bigint AS "completedGrossMinor",
+          COALESCE(SUM("discountTotalMinor"), 0)::bigint AS "completedDiscountMinor",
+          COALESCE(SUM("totalMinor"), 0)::bigint AS "completedSalesMinor"
+        FROM "Sale"
+        WHERE "createdAt" >= ${startUtc}
+          AND "createdAt" < ${endUtcExclusive}
+          AND "status" = 'COMPLETED'
+      `;
 
-  const completedSalesMinor = completedAgg._sum.totalMinor ?? 0;
-  const completedCount = completedAgg._count.id;
-  const voidedSalesMinor = voidedAgg._sum.totalMinor ?? 0;
-  const voidedCount = voidedAgg._count.id;
+      const voidedAgg = await tx.sale.aggregate({
+        where: {
+          createdAt: { gte: startUtc, lt: endUtcExclusive },
+          status: "VOIDED",
+        },
+        _count: { id: true },
+        _sum: { totalMinor: true },
+      });
 
-  return {
-    schemaVersion: CSV_SCHEMA_VERSION,
-    fromDate,
-    toDate,
-    limit,
-    summary: {
-      completedSalesMinor,
-      completedCount,
-      voidedSalesMinor,
-      voidedCount,
-      grossSalesMinor: completedSalesMinor + voidedSalesMinor,
-      netSalesMinor: completedSalesMinor,
+      const byDayRows = await tx.$queryRaw<RawByDayRow[]>`
+        SELECT
+          to_char(("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Bangkok', 'YYYY-MM-DD') AS "date",
+          COUNT(*) FILTER (WHERE "status" = 'COMPLETED') AS "completedCount",
+          COALESCE(SUM("totalMinor") FILTER (WHERE "status" = 'COMPLETED'), 0) AS "completedMinor",
+          COUNT(*) FILTER (WHERE "status" = 'VOIDED') AS "voidedCount",
+          COALESCE(SUM("totalMinor") FILTER (WHERE "status" = 'VOIDED'), 0) AS "voidedMinor"
+        FROM "Sale"
+        WHERE "createdAt" >= ${startUtc} AND "createdAt" < ${endUtcExclusive}
+        GROUP BY 1
+        ORDER BY 1 ASC
+        LIMIT 366
+      `;
+
+      const byProductRows = await tx.$queryRaw<RawByProductRow[]>`
+        SELECT
+          si."productId" AS "productId",
+          si."skuSnapshot" AS "skuSnapshot",
+          si."nameSnapshot" AS "nameSnapshot",
+          COALESCE(SUM(si."qty"), 0) AS "qtySold",
+          COALESCE(SUM(COALESCE(si."netLineTotalMinor", si."lineTotalMinor")), 0) AS "revenueMinor"
+        FROM "SaleItem" si
+        INNER JOIN "Sale" s ON s."id" = si."saleId"
+        WHERE s."createdAt" >= ${startUtc}
+          AND s."createdAt" < ${endUtcExclusive}
+          AND s."status" = 'COMPLETED'
+        GROUP BY si."productId", si."skuSnapshot", si."nameSnapshot"
+        ORDER BY "revenueMinor" DESC, "qtySold" DESC
+        LIMIT ${limit}
+      `;
+
+      const byCategoryRows = await tx.$queryRaw<RawByCategoryRow[]>`
+        SELECT
+          p."category" AS "category",
+          COALESCE(SUM(si."qty"), 0) AS "qtySold",
+          COALESCE(SUM(COALESCE(si."netLineTotalMinor", si."lineTotalMinor")), 0) AS "revenueMinor"
+        FROM "SaleItem" si
+        INNER JOIN "Sale" s ON s."id" = si."saleId"
+        INNER JOIN "Product" p ON p."id" = si."productId"
+        WHERE s."createdAt" >= ${startUtc}
+          AND s."createdAt" < ${endUtcExclusive}
+          AND s."status" = 'COMPLETED'
+        GROUP BY p."category"
+        ORDER BY "revenueMinor" DESC, "qtySold" DESC
+        LIMIT ${limit}
+      `;
+
+      const byCashierRows = await tx.$queryRaw<RawByCashierRow[]>`
+        SELECT
+          "cashierId" AS "cashierId",
+          "cashierNameSnapshot" AS "cashierNameSnapshot",
+          COUNT(*) FILTER (WHERE "status" = 'COMPLETED') AS "completedCount",
+          COALESCE(SUM("totalMinor") FILTER (WHERE "status" = 'COMPLETED'), 0) AS "completedMinor",
+          COUNT(*) FILTER (WHERE "status" = 'VOIDED') AS "voidedCount",
+          COALESCE(SUM("totalMinor") FILTER (WHERE "status" = 'VOIDED'), 0) AS "voidedMinor"
+        FROM "Sale"
+        WHERE "createdAt" >= ${startUtc} AND "createdAt" < ${endUtcExclusive}
+        GROUP BY "cashierId", "cashierNameSnapshot"
+        ORDER BY "completedMinor" DESC, "cashierNameSnapshot" ASC
+        LIMIT ${limit}
+      `;
+
+      const byShiftRows = await tx.$queryRaw<RawByShiftRow[]>`
+        SELECT
+          s."shiftId" AS "shiftId",
+          sh."cashierId" AS "cashierId",
+          sh."cashierNameSnapshot" AS "cashierNameSnapshot",
+          sh."status" AS "status",
+          sh."openedAt" AS "openedAt",
+          COUNT(*) FILTER (WHERE s."status" = 'COMPLETED') AS "completedCount",
+          COALESCE(SUM(s."totalMinor") FILTER (WHERE s."status" = 'COMPLETED'), 0) AS "completedMinor",
+          COUNT(*) FILTER (WHERE s."status" = 'VOIDED') AS "voidedCount",
+          COALESCE(SUM(s."totalMinor") FILTER (WHERE s."status" = 'VOIDED'), 0) AS "voidedMinor"
+        FROM "Sale" s
+        INNER JOIN "Shift" sh ON sh."id" = s."shiftId"
+        WHERE s."createdAt" >= ${startUtc}
+          AND s."createdAt" < ${endUtcExclusive}
+          AND s."shiftId" IS NOT NULL
+        GROUP BY s."shiftId", sh."cashierId", sh."cashierNameSnapshot", sh."status", sh."openedAt"
+        ORDER BY sh."openedAt" DESC
+        LIMIT ${limit}
+      `;
+
+      const completedSummary = completedSummaryRows[0];
+      const completedCount = Number(completedSummary?.completedCount ?? 0);
+      const completedGrossMinor = Number(
+        completedSummary?.completedGrossMinor ?? 0,
+      );
+      const completedDiscountMinor = Number(
+        completedSummary?.completedDiscountMinor ?? 0,
+      );
+      const completedSalesMinor = Number(
+        completedSummary?.completedSalesMinor ?? 0,
+      );
+      const voidedSalesMinor = voidedAgg._sum.totalMinor ?? 0;
+      const voidedCount = voidedAgg._count.id;
+
+      return {
+        schemaVersion: CSV_SCHEMA_VERSION,
+        fromDate,
+        toDate,
+        limit,
+        summary: {
+          completedGrossMinor,
+          completedDiscountMinor,
+          completedSalesMinor,
+          completedCount,
+          voidedSalesMinor,
+          voidedCount,
+          grossSalesMinor: completedSalesMinor + voidedSalesMinor,
+          netSalesMinor: completedSalesMinor,
+        },
+        byDay: byDayRows.map((row) => ({
+          date: row.date,
+          completedCount: Number(row.completedCount),
+          completedMinor: Number(row.completedMinor ?? 0),
+          voidedCount: Number(row.voidedCount),
+          voidedMinor: Number(row.voidedMinor ?? 0),
+        })),
+        byProduct: byProductRows.map((row) => ({
+          productId: row.productId,
+          sku: row.skuSnapshot,
+          name: row.nameSnapshot,
+          qtySold: Number(row.qtySold ?? 0),
+          revenueMinor: Number(row.revenueMinor ?? 0),
+        })),
+        byCategory: byCategoryRows.map((row) => ({
+          category: row.category,
+          qtySold: Number(row.qtySold ?? 0),
+          revenueMinor: Number(row.revenueMinor ?? 0),
+        })),
+        byCashier: byCashierRows.map((row) => ({
+          cashierId: row.cashierId,
+          cashierName: row.cashierNameSnapshot,
+          completedCount: Number(row.completedCount),
+          completedMinor: Number(row.completedMinor ?? 0),
+          voidedCount: Number(row.voidedCount),
+          voidedMinor: Number(row.voidedMinor ?? 0),
+        })),
+        byShift: byShiftRows.map((row) => ({
+          shiftId: row.shiftId,
+          cashierId: row.cashierId,
+          cashierName: row.cashierNameSnapshot,
+          status: row.status,
+          openedAt: row.openedAt.toISOString(),
+          completedCount: Number(row.completedCount),
+          completedMinor: Number(row.completedMinor ?? 0),
+          voidedCount: Number(row.voidedCount),
+          voidedMinor: Number(row.voidedMinor ?? 0),
+        })),
+      };
     },
-    byDay: byDayRows.map((row) => ({
-      date: row.date,
-      completedCount: Number(row.completedCount),
-      completedMinor: Number(row.completedMinor ?? 0),
-      voidedCount: Number(row.voidedCount),
-      voidedMinor: Number(row.voidedMinor ?? 0),
-    })),
-    byProduct: byProductRows.map((row) => ({
-      productId: row.productId,
-      sku: row.skuSnapshot,
-      name: row.nameSnapshot,
-      qtySold: Number(row.qtySold ?? 0),
-      revenueMinor: Number(row.revenueMinor ?? 0),
-    })),
-    byCategory: byCategoryRows.map((row) => ({
-      category: row.category,
-      qtySold: Number(row.qtySold ?? 0),
-      revenueMinor: Number(row.revenueMinor ?? 0),
-    })),
-    byCashier: byCashierRows.map((row) => ({
-      cashierId: row.cashierId,
-      cashierName: row.cashierNameSnapshot,
-      completedCount: Number(row.completedCount),
-      completedMinor: Number(row.completedMinor ?? 0),
-      voidedCount: Number(row.voidedCount),
-      voidedMinor: Number(row.voidedMinor ?? 0),
-    })),
-    byShift: byShiftRows.map((row) => ({
-      shiftId: row.shiftId,
-      cashierId: row.cashierId,
-      cashierName: row.cashierNameSnapshot,
-      status: row.status,
-      openedAt: row.openedAt.toISOString(),
-      completedCount: Number(row.completedCount),
-      completedMinor: Number(row.completedMinor ?? 0),
-      voidedCount: Number(row.voidedCount),
-      voidedMinor: Number(row.voidedMinor ?? 0),
-    })),
-  };
+    { isolationLevel: "RepeatableRead" },
+  );
 }
 
 export async function exportSalesCsv(

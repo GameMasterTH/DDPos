@@ -172,10 +172,10 @@ const RULE_SELECT = {
   createdAt: true,
   updatedAt: true,
   sourceProduct: {
-    select: { sku: true, name: true, unitName: true },
+    select: { sku: true, name: true, unitName: true, isBundle: true },
   },
   targetProduct: {
-    select: { sku: true, name: true, unitName: true },
+    select: { sku: true, name: true, unitName: true, isBundle: true },
   },
 } as const;
 
@@ -290,11 +290,11 @@ export async function createConversionRule(
     const [source, target] = await Promise.all([
       tx.product.findUnique({
         where: { id: input.sourceProductId },
-        select: { id: true, sku: true, name: true, unitName: true },
+        select: { id: true, sku: true, name: true, unitName: true, isBundle: true },
       }),
       tx.product.findUnique({
         where: { id: input.targetProductId },
-        select: { id: true, sku: true, name: true, unitName: true },
+        select: { id: true, sku: true, name: true, unitName: true, isBundle: true },
       }),
     ]);
 
@@ -303,6 +303,12 @@ export async function createConversionRule(
     }
     if (!target) {
       throw new AppError("NOT_FOUND", "Target product not found.");
+    }
+    if (source.isBundle || target.isBundle) {
+      throw new AppError(
+        "CONFLICT",
+        "Cannot configure stock conversion rules on virtual bundle SKUs.",
+      );
     }
 
     const created = await tx.conversionRule.create({
@@ -463,6 +469,13 @@ export async function executeStockConversion(
 
         if (!rule.active) {
           throw new AppError("CONFLICT", "This conversion rule is inactive.");
+        }
+
+        if (rule.sourceProduct.isBundle || rule.targetProduct.isBundle) {
+          throw new AppError(
+            "CONFLICT",
+            "Cannot execute stock conversions on virtual bundle SKUs.",
+          );
         }
 
         const targetQty = input.sourceQty * rule.outputQtyPerSource;

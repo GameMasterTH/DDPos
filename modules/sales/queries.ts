@@ -235,6 +235,19 @@ export async function voidSale(
   return prisma.$transaction(async (tx) => {
     const now = new Date();
 
+    // Lock order: Shift -> Sale -> Product
+    const actorShiftRows = await tx.$queryRaw<
+      Array<{ id: string; status: "OPEN" | "CLOSED" }>
+    >`
+      SELECT "id", "status"
+      FROM "Shift"
+      WHERE "cashierId" = ${actor.id} AND "status" = 'OPEN'
+      ORDER BY "id" ASC
+      FOR UPDATE
+    `;
+    const actorOpenShift =
+      actorShiftRows[0]?.status === "OPEN" ? actorShiftRows[0] : null;
+
     const existingSale = await tx.sale.findUnique({
       where: { id: input.saleId },
       select: { id: true, status: true, cashierId: true },
@@ -248,19 +261,10 @@ export async function voidSale(
       throw new AppError("CONFLICT", "This sale has already been voided.");
     }
 
-    let activeShift = await tx.shift.findFirst({
-      where: { cashierId: actor.id, status: "OPEN" },
-      select: { id: true },
-    });
-
-    if (!activeShift && existingSale.cashierId !== actor.id) {
-      activeShift = await tx.shift.findFirst({
-        where: { cashierId: existingSale.cashierId, status: "OPEN" },
-        select: { id: true },
-      });
-    }
-
-    const voidedInShiftId = activeShift?.id ?? null;
+    const voidedInShiftId = actorOpenShift?.id ?? null;
+    const refundChannel = voidedInShiftId
+      ? "SHIFT_DRAWER"
+      : "OUT_OF_SHIFT_MANAGER";
 
     // Atomic single-void guard: only transitions COMPLETED -> VOIDED once
     const updated = await tx.sale.updateMany({
@@ -368,6 +372,7 @@ export async function voidSale(
           reason: input.reason,
           refundConfirmed: true,
           voidedInShiftId,
+          refundChannel,
         },
       },
     });

@@ -16,6 +16,12 @@ export const openShiftSchema = z.object({
 
 export const recordCashMovementSchema = z.object({
   shiftId: z.string().trim().min(1, "Shift ID is required."),
+  requestId: z
+    .string()
+    .trim()
+    .min(8, "Request ID is too short.")
+    .max(128, "Request ID is too long.")
+    .optional(),
   type: z.enum(["CASH_IN", "CASH_OUT"]),
   amountMinor: z
     .number()

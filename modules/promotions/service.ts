@@ -355,18 +355,33 @@ export async function setBundleComponents(
   const componentIds = Array.from(merged.keys());
 
   const updated = await prisma.$transaction(async (tx) => {
-    const bundleProduct = await tx.product.findUnique({
-      where: { id: input.bundleProductId },
-      select: { id: true },
-    });
+    const sortedIds = Array.from(
+      new Set([input.bundleProductId, ...componentIds]),
+    ).sort((a, b) => a.localeCompare(b));
+
+    const lockedRows = await tx.$queryRaw<
+      Array<{ id: string; name: string; isBundle: boolean }>
+    >`SELECT "id", "name", "isBundle" FROM "Product" WHERE "id" = ANY(${sortedIds}) ORDER BY "id" ASC FOR UPDATE`;
+
+    const bundleProduct = lockedRows.find((p) => p.id === input.bundleProductId);
     if (!bundleProduct) {
       throw new AppError("NOT_FOUND", "Bundle product not found.");
     }
 
-    const componentProducts = await tx.product.findMany({
-      where: { id: { in: componentIds } },
-      select: { id: true, name: true, isBundle: true },
+    const usedAsComponent = await tx.bundleComponent.findFirst({
+      where: { componentProductId: input.bundleProductId },
+      select: { bundleProductId: true },
     });
+    if (usedAsComponent) {
+      throw new AppError(
+        "VALIDATION_ERROR",
+        "Cannot convert a product into a bundle while it is already used as a component of another bundle.",
+      );
+    }
+
+    const componentProducts = lockedRows.filter((p) =>
+      componentIds.includes(p.id),
+    );
 
     if (componentProducts.length !== componentIds.length) {
       throw new AppError(
