@@ -423,7 +423,7 @@ export async function exportSalesCsv(
       createdAt: { gte: startUtc, lt: endUtcExclusive },
     },
     orderBy: { createdAt: "asc" },
-    take: MAX_CSV_EXPORT_ROWS,
+    take: MAX_CSV_EXPORT_ROWS + 1,
     select: {
       invoiceNo: true,
       createdAt: true,
@@ -439,6 +439,13 @@ export async function exportSalesCsv(
       },
     },
   });
+
+  if (sales.length > MAX_CSV_EXPORT_ROWS) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      `Sales export exceeds the ${MAX_CSV_EXPORT_ROWS}-row limit. Please narrow the date range and try again.`,
+    );
+  }
 
   const rows: SalesCsvRow[] = sales.map((sale) => ({
     schemaVersion: CSV_SCHEMA_VERSION,
@@ -658,8 +665,15 @@ export async function exportOutOfShiftRefundCsv(
       AND COALESCE(s."refundConfirmedAt", s."voidedAt") >= ${startUtc}
       AND COALESCE(s."refundConfirmedAt", s."voidedAt") < ${endUtcExclusive}
     ORDER BY COALESCE(s."refundConfirmedAt", s."voidedAt") ASC, s."id" ASC
-    LIMIT ${MAX_CSV_EXPORT_ROWS}
+    LIMIT ${MAX_CSV_EXPORT_ROWS + 1}
   `;
+
+  if (itemRows.length > MAX_CSV_EXPORT_ROWS) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      `Out-of-shift refund export exceeds the ${MAX_CSV_EXPORT_ROWS}-row limit. Please narrow the date range and try again.`,
+    );
+  }
 
   const rows: OutOfShiftRefundCsvRow[] = itemRows.map((row) => ({
     schemaVersion: CSV_SCHEMA_VERSION,
