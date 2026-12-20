@@ -70,3 +70,41 @@ export function buildSalesCsv(rows: SalesCsvRow[]): string {
 
   return `\uFEFF${lines.join("\r\n")}`;
 }
+
+export interface OutOfShiftRefundCsvRow {
+  schemaVersion: string;
+  invoiceNo: string;
+  refundedAtBangkok: string;
+  soldAtBangkok: string;
+  soldInShiftId: string | null;
+  actorUsername: string;
+  channel: "OUT_OF_SHIFT_MANAGER" | "LEGACY_UNKNOWN";
+  amountBaht: string;
+  reason: string | null;
+}
+
+const REFUND_CSV_HEADER =
+  "schemaVersion,invoiceNo,refundedAtBangkok,soldAtBangkok,soldInShiftId,actorUsername,channel,amountBaht,reason";
+
+export function buildOutOfShiftRefundCsv(
+  rows: OutOfShiftRefundCsvRow[],
+): string {
+  const lines: string[] = [REFUND_CSV_HEADER];
+
+  for (const row of rows) {
+    const cells = [
+      row.schemaVersion,
+      row.invoiceNo,
+      row.refundedAtBangkok,
+      row.soldAtBangkok,
+      row.soldInShiftId,
+      row.actorUsername,
+      row.channel,
+      row.amountBaht,
+      row.reason,
+    ];
+    lines.push(cells.map(sanitizeCsvCell).join(","));
+  }
+
+  return `\uFEFF${lines.join("\r\n")}`;
+}

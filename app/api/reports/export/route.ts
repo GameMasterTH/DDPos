@@ -2,7 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/server/auth";
 import { db } from "@/lib/server/db";
 import { AppError } from "@/lib/server/errors";
-import { exportSalesCsv } from "@/modules/reports/service";
+import {
+  exportOutOfShiftRefundCsv,
+  exportSalesCsv,
+} from "@/modules/reports/service";
 
 export const dynamic = "force-dynamic";
 
@@ -17,12 +20,19 @@ export async function GET(request: NextRequest) {
 
   const fromDate = request.nextUrl.searchParams.get("from") ?? undefined;
   const toDate = request.nextUrl.searchParams.get("to") ?? undefined;
+  const exportType = request.nextUrl.searchParams.get("type");
 
   try {
-    const result = await exportSalesCsv(db, session.user, {
-      fromDate,
-      toDate,
-    });
+    const result =
+      exportType === "out-of-shift-refunds"
+        ? await exportOutOfShiftRefundCsv(db, session.user, {
+            fromDate,
+            toDate,
+          })
+        : await exportSalesCsv(db, session.user, {
+            fromDate,
+            toDate,
+          });
 
     return new NextResponse(result.csv, {
       status: 200,

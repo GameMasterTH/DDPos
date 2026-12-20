@@ -360,8 +360,8 @@ export async function setBundleComponents(
     ).sort((a, b) => a.localeCompare(b));
 
     const lockedRows = await tx.$queryRaw<
-      Array<{ id: string; name: string; isBundle: boolean }>
-    >`SELECT "id", "name", "isBundle" FROM "Product" WHERE "id" = ANY(${sortedIds}) ORDER BY "id" ASC FOR UPDATE`;
+      Array<{ id: string; name: string; isBundle: boolean; stockQty: number }>
+    >`SELECT "id", "name", "isBundle", "stockQty" FROM "Product" WHERE "id" = ANY(${sortedIds}) ORDER BY "id" ASC FOR UPDATE`;
 
     const bundleProduct = lockedRows.find((p) => p.id === input.bundleProductId);
     if (!bundleProduct) {
@@ -396,6 +396,13 @@ export async function setBundleComponents(
         "VALIDATION_ERROR",
         `Nested bundles are not supported: "${nestedBundle.name}" is already a bundle.`,
         { components: ["Bundle components cannot themselves be bundles."] },
+      );
+    }
+
+    if (!bundleProduct.isBundle && bundleProduct.stockQty > 0) {
+      throw new AppError(
+        "CONFLICT",
+        `Cannot convert "${bundleProduct.name}" to a virtual bundle while it has physical stock (${bundleProduct.stockQty}). Adjust stock to 0 first.`,
       );
     }
 

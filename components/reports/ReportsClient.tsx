@@ -4,13 +4,20 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Download } from "lucide-react";
 import { DEFAULT_LOCALE, DEFAULT_TIMEZONE, formatThb } from "@/lib/currency";
-import type { SalesReportDTO } from "@/modules/reports/service";
+import type {
+  OutOfShiftRefundReportDTO,
+  SalesReportDTO,
+} from "@/modules/reports/service";
 
 interface ReportsClientProps {
   report: SalesReportDTO;
+  outOfShiftRefunds: OutOfShiftRefundReportDTO;
 }
 
-export default function ReportsClient({ report }: ReportsClientProps) {
+export default function ReportsClient({
+  report,
+  outOfShiftRefunds,
+}: ReportsClientProps) {
   const router = useRouter();
   const [fromDate, setFromDate] = useState(report.fromDate);
   const [toDate, setToDate] = useState(report.toDate);
@@ -37,6 +44,7 @@ export default function ReportsClient({ report }: ReportsClientProps) {
     });
 
   const exportUrl = `/api/reports/export?from=${encodeURIComponent(report.fromDate)}&to=${encodeURIComponent(report.toDate)}`;
+  const refundExportUrl = `/api/reports/export?type=out-of-shift-refunds&from=${encodeURIComponent(outOfShiftRefunds.fromDate)}&to=${encodeURIComponent(outOfShiftRefunds.toDate)}`;
 
   return (
     <div className="p-8 space-y-8">
@@ -410,6 +418,127 @@ export default function ReportsClient({ report }: ReportsClientProps) {
                     <td className="px-6 py-3 text-right">{row.voidedCount}</td>
                     <td className="px-6 py-3 text-right font-medium text-red-600">
                       {formatThb(row.voidedMinor)}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* 6. Out-of-Shift Refund Reconciliation (Refund Date) */}
+      <section className="rounded-xl border border-amber-200 bg-white shadow-sm overflow-hidden">
+        <div className="border-b border-amber-200 bg-amber-50/60 px-6 py-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-lg font-semibold text-gray-900">
+              Out-of-Shift Refund Reconciliation (Refund Date)
+            </h2>
+            <p className="text-xs text-gray-600 mt-0.5">
+              Manager cash reserve refunds executed without an open shift ·
+              grouped by refund date ({outOfShiftRefunds.timezone}), distinct
+              from sales-date revenue above.
+            </p>
+          </div>
+          <a
+            href={refundExportUrl}
+            className="inline-flex items-center justify-center gap-2 rounded-lg border border-amber-300 bg-white px-3.5 py-2 text-xs font-medium text-amber-900 hover:bg-amber-50 transition self-start sm:self-auto">
+            <Download size={14} />
+            <span>Export Refunds CSV</span>
+          </a>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 px-6 py-4 sm:grid-cols-3 border-b bg-gray-50/40">
+          <div>
+            <p className="text-xs font-medium text-gray-500">
+              Total Out-of-Shift Refunds
+            </p>
+            <p className="mt-1 text-xl font-bold text-gray-900">
+              {formatThb(outOfShiftRefunds.summary.totalRefundMinor)}
+            </p>
+            <p className="text-xs text-gray-500">
+              {outOfShiftRefunds.summary.count}{" "}
+              {outOfShiftRefunds.summary.count === 1 ? "refund" : "refunds"}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs font-medium text-gray-500">
+              Manager Cash Reserve
+            </p>
+            <p className="mt-1 text-xl font-bold text-amber-700">
+              {formatThb(outOfShiftRefunds.summary.managerReserveMinor)}
+            </p>
+            <p className="text-xs text-gray-500">
+              {outOfShiftRefunds.summary.managerReserveCount} attributed
+            </p>
+          </div>
+          <div>
+            <p className="text-xs font-medium text-gray-500">
+              Legacy / Unknown Source
+            </p>
+            <p className="mt-1 text-xl font-bold text-gray-600">
+              {formatThb(outOfShiftRefunds.summary.legacyUnknownMinor)}
+            </p>
+            <p className="text-xs text-gray-500">
+              {outOfShiftRefunds.summary.legacyUnknownCount} unattributed
+            </p>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-gray-50 text-gray-600 border-b">
+              <tr>
+                <th className="px-6 py-3 font-medium">Invoice</th>
+                <th className="px-6 py-3 font-medium">Refunded At</th>
+                <th className="px-6 py-3 font-medium">Sold At</th>
+                <th className="px-6 py-3 font-medium">Manager</th>
+                <th className="px-6 py-3 font-medium">Channel</th>
+                <th className="px-6 py-3 font-medium">Reason</th>
+                <th className="px-6 py-3 font-medium text-right">Amount</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {outOfShiftRefunds.items.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={7}
+                    className="px-6 py-8 text-center text-gray-500">
+                    No out-of-shift refunds recorded for this refund date range.
+                  </td>
+                </tr>
+              ) : (
+                outOfShiftRefunds.items.map((item) => (
+                  <tr key={item.saleId} className="hover:bg-gray-50">
+                    <td className="px-6 py-3 font-mono text-xs text-gray-800">
+                      {item.invoiceNo}
+                    </td>
+                    <td className="px-6 py-3 text-gray-700">
+                      {formatDateTime(item.refundedAt)}
+                    </td>
+                    <td className="px-6 py-3 text-gray-500">
+                      {formatDateTime(item.soldAt)}
+                    </td>
+                    <td className="px-6 py-3 font-medium text-gray-900">
+                      {item.actorUsername}
+                    </td>
+                    <td className="px-6 py-3">
+                      <span
+                        className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                          item.channel === "OUT_OF_SHIFT_MANAGER"
+                            ? "bg-amber-100 text-amber-800"
+                            : "bg-gray-100 text-gray-700"
+                        }`}>
+                        {item.channel === "OUT_OF_SHIFT_MANAGER"
+                          ? "Manager Reserve"
+                          : "Legacy / Unknown"}
+                      </span>
+                    </td>
+                    <td className="px-6 py-3 text-gray-600">
+                      {item.reason || "—"}
+                    </td>
+                    <td className="px-6 py-3 text-right font-medium text-red-600">
+                      {formatThb(item.amountMinor)}
                     </td>
                   </tr>
                 ))

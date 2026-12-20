@@ -2,7 +2,10 @@ import Link from "next/link";
 import ReportsClient from "@/components/reports/ReportsClient";
 import { requireRole } from "@/lib/server/auth";
 import { db } from "@/lib/server/db";
-import { getSalesReport } from "@/modules/reports/service";
+import {
+  getOutOfShiftRefundReport,
+  getSalesReport,
+} from "@/modules/reports/service";
 
 interface ReportsPageProps {
   searchParams: Promise<{
@@ -25,10 +28,14 @@ export default async function ReportsPage({ searchParams }: ReportsPageProps) {
       : undefined;
 
   let report = null;
+  let outOfShiftRefunds = null;
   let errorMessage: string | null = null;
 
   try {
-    report = await getSalesReport(db, session.user, { fromDate, toDate });
+    [report, outOfShiftRefunds] = await Promise.all([
+      getSalesReport(db, session.user, { fromDate, toDate }),
+      getOutOfShiftRefundReport(db, session.user, { fromDate, toDate }),
+    ]);
   } catch (err) {
     errorMessage =
       err instanceof Error
@@ -36,7 +43,7 @@ export default async function ReportsPage({ searchParams }: ReportsPageProps) {
         : "Unable to load sales report for the selected date range.";
   }
 
-  if (!report) {
+  if (!report || !outOfShiftRefunds) {
     return (
       <div className="p-8">
         <div className="mb-8">
@@ -62,5 +69,7 @@ export default async function ReportsPage({ searchParams }: ReportsPageProps) {
     );
   }
 
-  return <ReportsClient report={report} />;
+  return (
+    <ReportsClient report={report} outOfShiftRefunds={outOfShiftRefunds} />
+  );
 }

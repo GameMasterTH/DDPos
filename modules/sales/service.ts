@@ -392,6 +392,17 @@ export async function checkoutSale(
         const currency = storeSettings?.currency || DEFAULT_CURRENCY;
 
         const productIds = mergedItems.map((i) => i.productId);
+        // Lock involved Product rows in deterministic ascending order (Shift -> Product)
+        // so bundle configuration / isBundle cannot change mid-checkout before stock decrement.
+        if (productIds.length > 0) {
+          await tx.$queryRaw<Array<{ id: string }>>`
+            SELECT "id"
+            FROM "Product"
+            WHERE "id" = ANY(${productIds})
+            ORDER BY "id" ASC
+            FOR UPDATE
+          `;
+        }
         const products = await tx.product.findMany({
           where: { id: { in: productIds } },
           select: {

@@ -73,4 +73,107 @@ $env:PGPASSWORD = "<migrator-password>"
 Remove-Item Env:PGPASSWORD
 ```
 
-After restore, verify row counts and invariants (`Sale` totals vs `SaleItem` sums, `Product.stockQty` vs `InventoryMovement` sums) before promoting any backup.
+After restore, verify row counts and run the read-only recovery verification queries below on `ddpos_restore_verify` before promoting any backup. Never restore directly over a live production database.
+
+## 4. Read-Only Recovery Verification Queries
+
+All queries below are strictly **read-only**, return only record IDs and mismatch details (never secrets or passwords), and should return **0 rows** on a healthy database.
+
+### 4.1 Sale Header vs `SaleItem` Gross / Discount / Net (supports legacy `NULL` snapshots)
+
+```sql
+SELECT
+  s."id",
+  s."invoiceNo",
+  s."status",
+  COALESCE(s."grossTotalMinor", s."totalMinor") AS header_gross,
+  COALESCE(si.sum_gross, 0) AS items_gross,
+  s."discountTotalMinor" AS header_discount,
+  COALESCE(si.sum_discount, 0) AS items_discount,
+  s."totalMinor" AS header_net,
+  COALESCE(si.sum_net, 0) AS items_net
+FROM "Sale" s
+LEFT JOIN (
+  SELECT
+    "saleId",
+    COALESCE(SUM("lineTotalMinor"), 0)::bigint AS sum_gross,
+    COALESCE(SUM("discountMinor"), 0)::bigint AS sum_discount,
+    COALESCE(SUM(COALESCE("netLineTotalMinor", "lineTotalMinor")), 0)::bigint AS sum_net
+  FROM "SaleItem"
+  GROUP BY "saleId"
+) si ON si."saleId" = s."id"
+WHERE COALESCE(s."grossTotalMinor", s."totalMinor") <> COALESCE(si.sum_gross, 0)
+   OR s."discountTotalMinor" <> COALESCE(si.sum_discount, 0)
+   OR s."totalMinor" <> COALESCE(si.sum_net, 0)
+   OR s."totalMinor" <> (COALESCE(s."grossTotalMinor", s."totalMinor") - s."discountTotalMinor");
+```
+
+### 4.2 `Payment` vs `Sale` (`CASH`-only baseline; void never deletes original payment)
+
+```sql
+SELECT
+  s."id" AS sale_id,
+  s."invoiceNo",
+  s."totalMinor" AS sale_net,
+  p."id" AS payment_id,
+  p."method",
+  p."amountMinor",
+  p."receivedMinor",
+  p."changeMinor"
+FROM "Sale" s
+LEFT JOIN "Payment" p ON p."saleId" = s."id"
+WHERE p."id" IS NULL
+   OR p."method" <> 'CASH'
+   OR p."amountMinor" <> s."totalMinor"
+   OR (p."receivedMinor" - p."changeMinor") <> p."amountMinor";
+```
+
+### 4.3 Physical Stock Ledger & Virtual Bundle Invariant
+
+```sql
+-- Physical products: stockQty must equal SUM(InventoryMovement.delta)
+SELECT
+  p."id",
+  p."sku",
+  p."stockQty",
+  COALESCE(m.ledger_qty, 0) AS ledger_qty
+FROM "Product" p
+LEFT JOIN (
+  SELECT "productId", COALESCE(SUM("delta"), 0)::bigint AS ledger_qty
+  FROM "InventoryMovement"
+  GROUP BY "productId"
+) m ON m."productId" = p."id"
+WHERE p."isBundle" = false
+  AND p."stockQty" <> COALESCE(m.ledger_qty, 0);
+
+-- Virtual bundles: must carry stockQty = 0 (availability is derived from components)
+SELECT "id", "sku", "stockQty"
+FROM "Product"
+WHERE "isBundle" = true
+  AND "stockQty" <> 0;
+```
+
+### 4.4 Out-of-Shift Void Audit Attribution Check
+
+```sql
+-- Lists out-of-shift voided sales missing SALE_VOIDED refundChannel metadata (expected to be classified as LEGACY_UNKNOWN)
+SELECT
+  s."id" AS sale_id,
+  s."invoiceNo",
+  s."totalMinor",
+  COALESCE(s."refundConfirmedAt", s."voidedAt") AS refunded_at_utc,
+  al."refundChannel"
+FROM "Sale" s
+LEFT JOIN LATERAL (
+  SELECT a."metadata"->>'refundChannel' AS "refundChannel"
+  FROM "AuditLog" a
+  WHERE a."action" = 'SALE_VOIDED'
+    AND a."entityType" = 'Sale'
+    AND a."entityId" = s."id"
+  ORDER BY a."createdAt" DESC
+  LIMIT 1
+) al ON TRUE
+WHERE s."status" = 'VOIDED'
+  AND s."voidedInShiftId" IS NULL
+  AND al."refundChannel" IS DISTINCT FROM 'OUT_OF_SHIFT_MANAGER';
+```

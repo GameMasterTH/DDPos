@@ -4,10 +4,56 @@ import { assertPermission } from "@/lib/server/authorization";
 import { AppError } from "@/lib/server/errors";
 import type { AuthUser } from "@/lib/server/session";
 import { getBangkokDayRange } from "@/lib/time";
-import { buildSalesCsv, CSV_SCHEMA_VERSION, type SalesCsvRow } from "./csv";
+import {
+  buildOutOfShiftRefundCsv,
+  buildSalesCsv,
+  CSV_SCHEMA_VERSION,
+  type OutOfShiftRefundCsvRow,
+  type SalesCsvRow,
+} from "./csv";
 import { salesReportQuerySchema, type SalesReportQueryInput } from "./schema";
 
-export type { SalesCsvRow };
+export type { OutOfShiftRefundCsvRow, SalesCsvRow };
+
+export type OutOfShiftRefundChannel =
+  | "OUT_OF_SHIFT_MANAGER"
+  | "LEGACY_UNKNOWN";
+
+export interface OutOfShiftRefundByDayRow {
+  date: string;
+  count: number;
+  totalRefundMinor: number;
+}
+
+export interface OutOfShiftRefundItemDTO {
+  saleId: string;
+  invoiceNo: string;
+  soldAt: string;
+  soldInShiftId: string | null;
+  refundedAt: string;
+  actorUsername: string;
+  channel: OutOfShiftRefundChannel;
+  amountMinor: number;
+  reason: string | null;
+}
+
+export interface OutOfShiftRefundReportDTO {
+  schemaVersion: string;
+  fromDate: string;
+  toDate: string;
+  timezone: string;
+  limit: number;
+  summary: {
+    count: number;
+    totalRefundMinor: number;
+    managerReserveCount: number;
+    managerReserveMinor: number;
+    legacyUnknownCount: number;
+    legacyUnknownMinor: number;
+  };
+  byDay: OutOfShiftRefundByDayRow[];
+  items: OutOfShiftRefundItemDTO[];
+}
 
 export interface SalesReportSummaryDTO {
   completedGrossMinor: number;
@@ -408,6 +454,227 @@ export async function exportSalesCsv(
 
   const csv = buildSalesCsv(rows);
   const filename = `ddpos-sales-${fromDate}-to-${toDate}.csv`;
+
+  return {
+    filename,
+    csv,
+    rowCount: rows.length,
+  };
+}
+
+type RawOutOfShiftSummaryRow = {
+  count: bigint | number;
+  totalRefundMinor: bigint | number | null;
+  managerReserveCount: bigint | number;
+  managerReserveMinor: bigint | number | null;
+  legacyUnknownCount: bigint | number;
+  legacyUnknownMinor: bigint | number | null;
+};
+
+type RawOutOfShiftByDayRow = {
+  date: string;
+  count: bigint | number;
+  totalRefundMinor: bigint | number | null;
+};
+
+type RawOutOfShiftItemRow = {
+  saleId: string;
+  invoiceNo: string;
+  soldAt: Date;
+  soldInShiftId: string | null;
+  refundedAt: Date;
+  actorUsername: string | null;
+  auditChannel: string | null;
+  amountMinor: number;
+  reason: string | null;
+};
+
+function normalizeOutOfShiftChannel(
+  auditChannel: string | null,
+): OutOfShiftRefundChannel {
+  return auditChannel === "OUT_OF_SHIFT_MANAGER"
+    ? "OUT_OF_SHIFT_MANAGER"
+    : "LEGACY_UNKNOWN";
+}
+
+/**
+ * Manager-only reconciliation report for voids/refunds executed outside any open shift.
+ * Grouped strictly by refund timestamp (COALESCE(refundConfirmedAt, voidedAt)) in Asia/Bangkok,
+ * distinct from sales-date revenue reporting.
+ */
+export async function getOutOfShiftRefundReport(
+  prisma: PrismaClient,
+  actor: AuthUser | null | undefined,
+  rawQuery?: SalesReportQueryInput,
+): Promise<OutOfShiftRefundReportDTO> {
+  assertPermission(actor, "reports:view");
+
+  const { fromDate, toDate, limit, startUtc, endUtcExclusive } =
+    parseReportQuery(rawQuery);
+
+  return prisma.$transaction(
+    async (tx) => {
+      const summaryRows = await tx.$queryRaw<RawOutOfShiftSummaryRow[]>`
+        SELECT
+          COUNT(*)::bigint AS "count",
+          COALESCE(SUM(s."totalMinor"), 0)::bigint AS "totalRefundMinor",
+          COUNT(*) FILTER (WHERE al."refundChannel" = 'OUT_OF_SHIFT_MANAGER')::bigint AS "managerReserveCount",
+          COALESCE(SUM(s."totalMinor") FILTER (WHERE al."refundChannel" = 'OUT_OF_SHIFT_MANAGER'), 0)::bigint AS "managerReserveMinor",
+          COUNT(*) FILTER (WHERE al."refundChannel" IS DISTINCT FROM 'OUT_OF_SHIFT_MANAGER')::bigint AS "legacyUnknownCount",
+          COALESCE(SUM(s."totalMinor") FILTER (WHERE al."refundChannel" IS DISTINCT FROM 'OUT_OF_SHIFT_MANAGER'), 0)::bigint AS "legacyUnknownMinor"
+        FROM "Sale" s
+        LEFT JOIN LATERAL (
+          SELECT a."metadata"->>'refundChannel' AS "refundChannel"
+          FROM "AuditLog" a
+          WHERE a."action" = 'SALE_VOIDED'
+            AND a."entityType" = 'Sale'
+            AND a."entityId" = s."id"
+          ORDER BY a."createdAt" DESC
+          LIMIT 1
+        ) al ON TRUE
+        WHERE s."status" = 'VOIDED'
+          AND s."voidedInShiftId" IS NULL
+          AND COALESCE(s."refundConfirmedAt", s."voidedAt") >= ${startUtc}
+          AND COALESCE(s."refundConfirmedAt", s."voidedAt") < ${endUtcExclusive}
+      `;
+
+      const byDayRows = await tx.$queryRaw<RawOutOfShiftByDayRow[]>`
+        SELECT
+          to_char((COALESCE(s."refundConfirmedAt", s."voidedAt") AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Bangkok', 'YYYY-MM-DD') AS "date",
+          COUNT(*)::bigint AS "count",
+          COALESCE(SUM(s."totalMinor"), 0)::bigint AS "totalRefundMinor"
+        FROM "Sale" s
+        WHERE s."status" = 'VOIDED'
+          AND s."voidedInShiftId" IS NULL
+          AND COALESCE(s."refundConfirmedAt", s."voidedAt") >= ${startUtc}
+          AND COALESCE(s."refundConfirmedAt", s."voidedAt") < ${endUtcExclusive}
+        GROUP BY 1
+        ORDER BY 1 ASC
+        LIMIT 366
+      `;
+
+      const itemRows = await tx.$queryRaw<RawOutOfShiftItemRow[]>`
+        SELECT
+          s."id" AS "saleId",
+          s."invoiceNo" AS "invoiceNo",
+          s."createdAt" AS "soldAt",
+          s."shiftId" AS "soldInShiftId",
+          COALESCE(s."refundConfirmedAt", s."voidedAt") AS "refundedAt",
+          u."username" AS "actorUsername",
+          al."refundChannel" AS "auditChannel",
+          s."totalMinor" AS "amountMinor",
+          s."voidReason" AS "reason"
+        FROM "Sale" s
+        LEFT JOIN "User" u ON u."id" = s."voidedById"
+        LEFT JOIN LATERAL (
+          SELECT a."metadata"->>'refundChannel' AS "refundChannel"
+          FROM "AuditLog" a
+          WHERE a."action" = 'SALE_VOIDED'
+            AND a."entityType" = 'Sale'
+            AND a."entityId" = s."id"
+          ORDER BY a."createdAt" DESC
+          LIMIT 1
+        ) al ON TRUE
+        WHERE s."status" = 'VOIDED'
+          AND s."voidedInShiftId" IS NULL
+          AND COALESCE(s."refundConfirmedAt", s."voidedAt") >= ${startUtc}
+          AND COALESCE(s."refundConfirmedAt", s."voidedAt") < ${endUtcExclusive}
+        ORDER BY COALESCE(s."refundConfirmedAt", s."voidedAt") DESC, s."id" ASC
+        LIMIT ${limit}
+      `;
+
+      const summary = summaryRows[0];
+
+      return {
+        schemaVersion: CSV_SCHEMA_VERSION,
+        fromDate,
+        toDate,
+        timezone: DEFAULT_TIMEZONE,
+        limit,
+        summary: {
+          count: Number(summary?.count ?? 0),
+          totalRefundMinor: Number(summary?.totalRefundMinor ?? 0),
+          managerReserveCount: Number(summary?.managerReserveCount ?? 0),
+          managerReserveMinor: Number(summary?.managerReserveMinor ?? 0),
+          legacyUnknownCount: Number(summary?.legacyUnknownCount ?? 0),
+          legacyUnknownMinor: Number(summary?.legacyUnknownMinor ?? 0),
+        },
+        byDay: byDayRows.map((row) => ({
+          date: row.date,
+          count: Number(row.count),
+          totalRefundMinor: Number(row.totalRefundMinor ?? 0),
+        })),
+        items: itemRows.map((row) => ({
+          saleId: row.saleId,
+          invoiceNo: row.invoiceNo,
+          soldAt: row.soldAt.toISOString(),
+          soldInShiftId: row.soldInShiftId,
+          refundedAt: row.refundedAt.toISOString(),
+          actorUsername: row.actorUsername ?? "unknown",
+          channel: normalizeOutOfShiftChannel(row.auditChannel),
+          amountMinor: row.amountMinor,
+          reason: row.reason,
+        })),
+      };
+    },
+    { isolationLevel: "RepeatableRead" },
+  );
+}
+
+export async function exportOutOfShiftRefundCsv(
+  prisma: PrismaClient,
+  actor: AuthUser | null | undefined,
+  rawQuery?: SalesReportQueryInput,
+): Promise<{ filename: string; csv: string; rowCount: number }> {
+  assertPermission(actor, "reports:export");
+
+  const { fromDate, toDate, startUtc, endUtcExclusive } =
+    parseReportQuery(rawQuery);
+
+  const itemRows = await prisma.$queryRaw<RawOutOfShiftItemRow[]>`
+    SELECT
+      s."id" AS "saleId",
+      s."invoiceNo" AS "invoiceNo",
+      s."createdAt" AS "soldAt",
+      s."shiftId" AS "soldInShiftId",
+      COALESCE(s."refundConfirmedAt", s."voidedAt") AS "refundedAt",
+      u."username" AS "actorUsername",
+      al."refundChannel" AS "auditChannel",
+      s."totalMinor" AS "amountMinor",
+      s."voidReason" AS "reason"
+    FROM "Sale" s
+    LEFT JOIN "User" u ON u."id" = s."voidedById"
+    LEFT JOIN LATERAL (
+      SELECT a."metadata"->>'refundChannel' AS "refundChannel"
+      FROM "AuditLog" a
+      WHERE a."action" = 'SALE_VOIDED'
+        AND a."entityType" = 'Sale'
+        AND a."entityId" = s."id"
+      ORDER BY a."createdAt" DESC
+      LIMIT 1
+    ) al ON TRUE
+    WHERE s."status" = 'VOIDED'
+      AND s."voidedInShiftId" IS NULL
+      AND COALESCE(s."refundConfirmedAt", s."voidedAt") >= ${startUtc}
+      AND COALESCE(s."refundConfirmedAt", s."voidedAt") < ${endUtcExclusive}
+    ORDER BY COALESCE(s."refundConfirmedAt", s."voidedAt") ASC, s."id" ASC
+    LIMIT ${MAX_CSV_EXPORT_ROWS}
+  `;
+
+  const rows: OutOfShiftRefundCsvRow[] = itemRows.map((row) => ({
+    schemaVersion: CSV_SCHEMA_VERSION,
+    invoiceNo: row.invoiceNo,
+    refundedAtBangkok: formatBangkokTimestamp(row.refundedAt),
+    soldAtBangkok: formatBangkokTimestamp(row.soldAt),
+    soldInShiftId: row.soldInShiftId,
+    actorUsername: row.actorUsername ?? "unknown",
+    channel: normalizeOutOfShiftChannel(row.auditChannel),
+    amountBaht: minorToBahtInput(row.amountMinor),
+    reason: row.reason,
+  }));
+
+  const csv = buildOutOfShiftRefundCsv(rows);
+  const filename = `ddpos-out-of-shift-refunds-${fromDate}-to-${toDate}.csv`;
 
   return {
     filename,
