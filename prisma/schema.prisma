@@ -77,11 +77,26 @@ model Session {
   @@index([expiresAt])
 }
 
+model Category {
+  id          String     @id @default(cuid())
+  name        String     @unique
+  parentId    String?
+  parent      Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children    Category[] @relation("CategoryTree")
+  description String?
+  color       String?
+  active      Boolean    @default(true)
+  products    Product[]
+
+  @@index([parentId])
+}
+
 model Product {
   id         String   @id @default(cuid())
   sku        String   @unique
   name       String
-  category   String
+  categoryId     String
+  categoryMaster Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   priceMinor        Int
   stockQty          Int      @default(0)
   unitName          String   @default("pcs")
@@ -104,7 +119,7 @@ model Product {
   includedInBundles      BundleComponent[]   @relation("BundleComponentItem")
 
   @@index([active, name])
-  @@index([category])
+  @@index([categoryId])
   @@index([variantGroup])
 }
 

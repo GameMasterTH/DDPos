@@ -30,6 +30,7 @@ test.beforeEach(async () => {
         "BundleComponent",
         "Promotion",
         "Product",
+        "Category",
         "StoreSettings",
         "User"
       RESTART IDENTITY CASCADE
@@ -85,10 +86,15 @@ test("healthcheck, manager setup, cashier RBAC, atomic POS checkout, persistence
   // 4. Manager adds a product in /products
   await page.getByRole("link", { name: "Products" }).click();
   await expect(page).toHaveURL(/\/products$/);
-  await page.getByRole("button", { name: "+ Add Product" }).click();
+  await page.getByRole("tab", { name: "หมวดหมู่" }).click();
+  await page.getByRole("button", { name: "+ เพิ่มหมวดหมู่" }).click();
+  await page.locator("#category-name").fill("Cake");
+  await page.getByRole("button", { name: "สร้าง", exact: true }).click();
+  await page.getByRole("tab", { name: "สินค้า", exact: true }).click();
+  await page.getByRole("button", { name: "+ เพิ่มสินค้า" }).click();
   await page.getByPlaceholder("e.g. MC-001").fill("MC-E2E-1");
   await page.getByPlaceholder("e.g. Chiffon Cake Pandan").fill("E2E Pandan Cake");
-  await page.getByPlaceholder("e.g. Cake").fill("Cake");
+  await page.getByRole("combobox", { name: "หมวดหมู่" }).selectOption({ label: "Cake" });
   await page.getByPlaceholder("e.g. 165.00").fill("150.00");
   await page.locator('input[type="number"]').last().fill("5");
   await page.getByRole("button", { name: "Save" }).click();
@@ -185,7 +191,7 @@ test("POS category chips, Enter SKU lookup, low-stock guard, clear cart confirm,
       data: {
         sku: "MC-CAKE-LOW",
         name: "Low Stock Pandan Cake",
-        category: "Cake",
+        categoryMaster: { connectOrCreate: { where: { name: "Cake" }, create: { name: "Cake" } } },
         priceMinor: 15000,
         stockQty: 3,
         active: true,
@@ -197,7 +203,7 @@ test("POS category chips, Enter SKU lookup, low-stock guard, clear cart confirm,
       data: {
         sku: "MC-BRN-1",
         name: "Fudge Brownie Box",
-        category: "Brownies",
+        categoryMaster: { connectOrCreate: { where: { name: "Brownies" }, create: { name: "Brownies" } } },
         priceMinor: 12000,
         stockQty: 5,
         active: true,
@@ -208,7 +214,7 @@ test("POS category chips, Enter SKU lookup, low-stock guard, clear cart confirm,
       data: {
         sku: "MC-INACT",
         name: "Retired Cake",
-        category: "Cake",
+        categoryMaster: { connectOrCreate: { where: { name: "Cake" }, create: { name: "Cake" } } },
         priceMinor: 9900,
         stockQty: 4,
         active: false,
@@ -333,7 +339,7 @@ test("cashier shift lifecycle: open shift, cash in, POS sale, and close shift wi
       data: {
         sku: "MC-SHIFT-1",
         name: "Shift Reconciliation Cake",
-        category: "Cake",
+        categoryMaster: { connectOrCreate: { where: { name: "Cake" }, create: { name: "Cake" } } },
         priceMinor: 15000,
         stockQty: 5,
         active: true,

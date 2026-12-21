@@ -95,7 +95,9 @@ async function main() {
             data: {
               sku: item.sku,
               name: item.name,
-              category: item.category,
+              categoryMaster: {
+                connectOrCreate: { where: { name: item.category }, create: { name: item.category } },
+              },
               priceMinor: item.priceMinor,
               stockQty: item.openingStock,
               active: true,

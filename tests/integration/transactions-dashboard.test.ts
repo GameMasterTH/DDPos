@@ -12,6 +12,7 @@ import {
 } from "@/modules/sales/queries";
 import { checkoutSale } from "@/modules/sales/service";
 import { createCliDb, type CliDbHandle } from "../../prisma/cli-db";
+import { createCategoryFixture } from "./fixtures";
 
 const TEST_DB_URL = process.env.TEST_DATABASE_URL;
 if (!TEST_DB_URL) {
@@ -22,6 +23,7 @@ if (!TEST_DB_URL) {
 
 describe("Transactions, Void Workflow & Dashboard integration", () => {
   let dbHandle: CliDbHandle;
+  let cakeCategoryId: string;
   let managerActor: AuthUser;
   let cashier1Actor: AuthUser;
   let cashier2Actor: AuthUser;
@@ -55,10 +57,13 @@ describe("Transactions, Void Workflow & Dashboard integration", () => {
         "BundleComponent",
         "Promotion",
         "Product",
+        "Category",
         "StoreSettings",
         "User"
       RESTART IDENTITY CASCADE
     `);
+
+    cakeCategoryId = await createCategoryFixture(prisma, "Cake");
 
     await prisma.storeSettings.create({
       data: {
@@ -126,7 +131,7 @@ describe("Transactions, Void Workflow & Dashboard integration", () => {
     const product = await createProduct(prisma, managerActor, {
       sku: "MC-101",
       name: "Pandan Chiffon",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 16500,
       openingStock: 10,
     });
@@ -170,7 +175,7 @@ describe("Transactions, Void Workflow & Dashboard integration", () => {
       id: product.id,
       sku: "MC-101",
       name: "Pandan Chiffon Renamed",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 25000,
     });
     await prisma.storeSettings.update({
@@ -192,7 +197,7 @@ describe("Transactions, Void Workflow & Dashboard integration", () => {
     const product = await createProduct(prisma, managerActor, {
       sku: "MC-202",
       name: "Marble Cake",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 17500,
       openingStock: 10,
     });

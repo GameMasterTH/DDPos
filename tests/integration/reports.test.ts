@@ -8,6 +8,7 @@ import { voidSale } from "@/modules/sales/queries";
 import { checkoutSale } from "@/modules/sales/service";
 import { openShift } from "@/modules/shifts/service";
 import { createCliDb, type CliDbHandle } from "../../prisma/cli-db";
+import { createCategoryFixture } from "./fixtures";
 
 const TEST_DB_URL = process.env.TEST_DATABASE_URL;
 if (!TEST_DB_URL) {
@@ -18,6 +19,8 @@ if (!TEST_DB_URL) {
 
 describe("Sales Reports & CSV Export integration", () => {
   let dbHandle: CliDbHandle;
+  let cakeCategoryId: string;
+  let beverageCategoryId: string;
   let managerActor: AuthUser;
   let cashier1Actor: AuthUser;
   let cashier2Actor: AuthUser;
@@ -51,10 +54,14 @@ describe("Sales Reports & CSV Export integration", () => {
         "BundleComponent",
         "Promotion",
         "Product",
+        "Category",
         "StoreSettings",
         "User"
       RESTART IDENTITY CASCADE
     `);
+
+    cakeCategoryId = await createCategoryFixture(prisma, "Cake");
+    beverageCategoryId = await createCategoryFixture(prisma, "Beverage");
 
     await prisma.storeSettings.create({
       data: {
@@ -105,14 +112,14 @@ describe("Sales Reports & CSV Export integration", () => {
     const cake = await createProduct(prisma, managerActor, {
       sku: "MC-RPT-CAKE",
       name: "เค้กใบเตยชิฟฟ่อน",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 20000,
       openingStock: 20,
     });
     const drink = await createProduct(prisma, managerActor, {
       sku: "MC-RPT-DRINK",
       name: "Iced Matcha",
-      category: "Beverage",
+      categoryId: beverageCategoryId,
       priceMinor: 8000,
       openingStock: 20,
     });
@@ -218,7 +225,7 @@ describe("Sales Reports & CSV Export integration", () => {
     const product = await createProduct(prisma, managerActor, {
       sku: "MC-RPT-MID",
       name: "Midnight Cake",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 15000,
       openingStock: 10,
     });
@@ -271,7 +278,7 @@ describe("Sales Reports & CSV Export integration", () => {
     const product = await createProduct(prisma, managerActor, {
       sku: "MC-RPT-CSV",
       name: "เค้กใบเตยชิฟฟ่อน",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 12000,
       openingStock: 10,
     });

@@ -285,16 +285,17 @@ export async function getSalesReport(
 
       const byCategoryRows = await tx.$queryRaw<RawByCategoryRow[]>`
         SELECT
-          p."category" AS "category",
+          c."name" AS "category",
           COALESCE(SUM(si."qty"), 0) AS "qtySold",
           COALESCE(SUM(COALESCE(si."netLineTotalMinor", si."lineTotalMinor")), 0) AS "revenueMinor"
         FROM "SaleItem" si
         INNER JOIN "Sale" s ON s."id" = si."saleId"
         INNER JOIN "Product" p ON p."id" = si."productId"
+        INNER JOIN "Category" c ON c."id" = p."categoryId"
         WHERE s."createdAt" >= ${startUtc}
           AND s."createdAt" < ${endUtcExclusive}
           AND s."status" = 'COMPLETED'
-        GROUP BY p."category"
+        GROUP BY c."name"
         ORDER BY "revenueMinor" DESC, "qtySold" DESC
         LIMIT ${limit}
       `;

@@ -9,6 +9,7 @@ import {
   updateStoreSettings,
 } from "@/modules/settings/service";
 import { createCliDb, type CliDbHandle } from "../../prisma/cli-db";
+import { createCategoryFixture } from "./fixtures";
 
 const TEST_DB_URL = process.env.TEST_DATABASE_URL;
 if (!TEST_DB_URL) {
@@ -17,6 +18,7 @@ if (!TEST_DB_URL) {
 
 describe("StoreSettings management & currency lock integration", () => {
   let dbHandle: CliDbHandle;
+  let cakeCategoryId: string;
   let managerActor: AuthUser;
   let cashierActor: AuthUser;
 
@@ -49,10 +51,13 @@ describe("StoreSettings management & currency lock integration", () => {
         "BundleComponent",
         "Promotion",
         "Product",
+        "Category",
         "StoreSettings",
         "User"
       RESTART IDENTITY CASCADE
     `);
+
+    cakeCategoryId = await createCategoryFixture(prisma, "Cake");
 
     const mgr = await prisma.user.create({
       data: {
@@ -119,7 +124,7 @@ describe("StoreSettings management & currency lock integration", () => {
     const product = await createProduct(prisma, managerActor, {
       sku: "MC-SET-1",
       name: "Pandan Chiffon",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 16500,
       openingStock: 5,
     });

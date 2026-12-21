@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   DEFAULT_LOCALE,
@@ -28,7 +28,11 @@ import {
 } from "@/modules/products/actions";
 import type { ProductDTO, ProductListResult } from "@/modules/products/service";
 
+import CategoriesPanel from "./CategoriesPanel";
+import type { CategoryDTO } from "@/modules/categories/service";
+
 interface ProductsClientProps {
+  categories: CategoryDTO[];
   initialData: ProductListResult;
   initialSearch: string;
   initialActiveFilter: "all" | "active" | "inactive";
@@ -39,6 +43,7 @@ interface ProductsClientProps {
 
 export default function ProductsClient({
   initialData,
+  categories,
   initialSearch,
   initialActiveFilter,
   conversionRules,
@@ -47,9 +52,25 @@ export default function ProductsClient({
 }: ProductsClientProps) {
   const router = useRouter();
   const [search, setSearch] = useState(initialSearch);
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [activeFilter, setActiveFilter] = useState<"all" | "active" | "inactive">(
     initialActiveFilter,
   );
+  useEffect(() => {
+    function restoreSearchFromUrl() {
+      clearTimeout(searchTimer.current);
+      const params = new URLSearchParams(window.location.search);
+      setSearch(params.get("search") ?? "");
+      const status = params.get("status");
+      setActiveFilter(status === "active" || status === "inactive" ? status : "all");
+    }
+
+    window.addEventListener("popstate", restoreSearchFromUrl);
+    return () => {
+      window.removeEventListener("popstate", restoreSearchFromUrl);
+      clearTimeout(searchTimer.current);
+    };
+  }, []);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     text: string;
@@ -61,7 +82,10 @@ export default function ProductsClient({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [sku, setSku] = useState("");
   const [name, setName] = useState("");
-  const [category, setCategory] = useState("");
+  const [categoryId, setCategoryId] = useState("");
+  const [tab, setTab] = useState("products");
+  const [categoryForm, setCategoryForm] = useState<"create" | CategoryDTO | null>(null);
+  const categoryOptions = categories.filter(item => item.active || item.id === (formMode === "edit" ? initialData.items.find(item => item.id === editingId)?.categoryId : undefined));
   const [priceBaht, setPriceBaht] = useState("");
   const [openingStock, setOpeningStock] = useState("0");
   const [unitName, setUnitName] = useState("pcs");
@@ -115,6 +139,7 @@ export default function ProductsClient({
     nextFilter: "all" | "active" | "inactive",
     nextPage: number,
   ) => {
+    clearTimeout(searchTimer.current);
     const params = new URLSearchParams();
     if (nextSearch.trim()) params.set("search", nextSearch.trim());
     if (nextFilter !== "all") params.set("status", nextFilter);
@@ -128,7 +153,7 @@ export default function ProductsClient({
     setEditingId(null);
     setSku("");
     setName("");
-    setCategory("");
+    setCategoryId("");
     setPriceBaht("");
     setOpeningStock("0");
     setUnitName("pcs");
@@ -142,7 +167,7 @@ export default function ProductsClient({
     setEditingId(product.id);
     setSku(product.sku);
     setName(product.name);
-    setCategory(product.category);
+    setCategoryId(product.categoryId);
     setPriceBaht(minorToBahtInput(product.priceMinor));
     setUnitName(product.unitName);
     setVariantGroup(product.variantGroup ?? "");
@@ -206,7 +231,7 @@ export default function ProductsClient({
         const res = await createProductAction({
           sku,
           name,
-          category,
+          categoryId,
           priceMinor,
           openingStock: parsedStock,
           unitName: normalizedUnitName,
@@ -230,7 +255,7 @@ export default function ProductsClient({
           id: editingId,
           sku,
           name,
-          category,
+          categoryId,
           priceMinor,
           unitName: normalizedUnitName,
           variantGroup: normalizedVariantGroup,
@@ -459,9 +484,9 @@ export default function ProductsClient({
 
         <button
           type="button"
-          onClick={openCreateModal}
+          onClick={() => tab === "products" ? openCreateModal() : tab === "categories" ? setCategoryForm("create") : document.getElementById("conversion-form")?.focus()}
           className="bg-blue-600 text-white px-6 py-3 rounded-xl shadow-md hover:bg-blue-700 transition-colors cursor-pointer">
-          + Add Product
+          {tab === "products" ? "+ เพิ่มสินค้า" : tab === "categories" ? "+ เพิ่มหมวดหมู่" : "+ สร้างกฎการแปลงหน่วย"}
         </button>
       </div>
 
@@ -477,6 +502,18 @@ export default function ProductsClient({
         </div>
       )}
 
+      <div role="tablist" aria-label="จัดการสินค้า" className="mb-4 flex gap-2">
+        {[["products","สินค้า"],["categories","หมวดหมู่"],["conversions","แปลงหน่วยสต็อก"]].map(([id,label]) => (
+          <button key={id} id={`products-tab-${id}`} type="button" role="tab" aria-selected={tab === id}
+            className="rounded-lg bg-white px-4 py-2 aria-selected:bg-blue-600 aria-selected:text-white"
+            onClick={() => { setTab(id); setFeedback(null); }}>{label}</button>
+        ))}
+      </div>
+      {tab === "categories" && <div className="flex h-[calc(100dvh-13rem)] min-h-0 flex-col">
+        <CategoriesPanel categories={categories} categoryForm={categoryForm} onOpenEdit={setCategoryForm}
+          onCloseForm={() => setCategoryForm(null)} onFeedback={setFeedback} />
+      </div>}
+      <div hidden={tab !== "products"}>
       {/* Statistics */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
         <div className="bg-white rounded-xl shadow p-6 hover:shadow-lg transition-shadow">
@@ -513,9 +550,16 @@ export default function ProductsClient({
         className="bg-white rounded-xl shadow p-5 mb-8 flex flex-col md:flex-row gap-3">
         <input
           type="text"
+          maxLength={100}
           placeholder="Search by product name, SKU, or category..."
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => {
+            const value = e.target.value;
+            setSearch(value);
+            clearTimeout(searchTimer.current);
+            if (!value.trim()) navigateWithQuery("", activeFilter, 1);
+            else searchTimer.current = setTimeout(() => navigateWithQuery(value, activeFilter, 1), 300);
+          }}
           className="flex-1 border border-gray-300 rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-blue-500"
         />
 
@@ -648,18 +692,18 @@ export default function ProductsClient({
             <div className="flex gap-2">
               <button
                 type="button"
-                disabled={initialData.page <= 1}
+                disabled={initialData.page <= 1 || isPending || search.trim() !== initialSearch}
                 onClick={() =>
-                  navigateWithQuery(search, activeFilter, initialData.page - 1)
+                  navigateWithQuery(initialSearch, initialActiveFilter, initialData.page - 1)
                 }
                 className="px-3 py-1.5 border rounded-lg disabled:opacity-40 cursor-pointer">
                 Previous
               </button>
               <button
                 type="button"
-                disabled={initialData.page >= initialData.totalPages}
+                disabled={initialData.page >= initialData.totalPages || isPending || search.trim() !== initialSearch}
                 onClick={() =>
-                  navigateWithQuery(search, activeFilter, initialData.page + 1)
+                  navigateWithQuery(initialSearch, initialActiveFilter, initialData.page + 1)
                 }
                 className="px-3 py-1.5 border rounded-lg disabled:opacity-40 cursor-pointer">
                 Next
@@ -669,6 +713,8 @@ export default function ProductsClient({
         )}
       </div>
 
+      </div>
+      <div hidden={tab !== "conversions"}>
       {/* Stock Conversions */}
       <section className="mt-10 space-y-6">
         <div>
@@ -682,7 +728,7 @@ export default function ProductsClient({
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Create Conversion Rule */}
           <form
-            onSubmit={handleCreateConversionRule}
+            id="conversion-form" tabIndex={-1} onSubmit={handleCreateConversionRule}
             className="bg-white rounded-xl shadow p-6 space-y-4">
             <h3 className="text-lg font-semibold">Create Conversion Rule</h3>
 
@@ -959,6 +1005,7 @@ export default function ProductsClient({
         </div>
       </section>
 
+      </div>
       {/* Add / Edit Product Modal */}
       {formMode !== "closed" && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
@@ -998,15 +1045,10 @@ export default function ProductsClient({
                 <label className="block text-sm font-medium mb-1">
                   Category
                 </label>
-                <input
-                  type="text"
-                  required
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                  disabled={isPending}
-                  placeholder="e.g. Cake"
-                  className="w-full border rounded-lg px-3 py-2"
-                />
+                <select aria-label="หมวดหมู่" required value={categoryId} onChange={e => setCategoryId(e.target.value)} className="w-full rounded-lg border p-2">
+                    <option value="">เลือกหมวดหมู่</option>
+                    {categoryOptions.map(item => <option key={item.id} value={item.id}>{item.name}{item.active ? "" : " (ปิดใช้งาน)"}</option>)}
+                  </select>
               </div>
 
               <div>

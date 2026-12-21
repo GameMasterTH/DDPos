@@ -21,6 +21,7 @@ import {
   recordCashMovement,
 } from "@/modules/shifts/service";
 import { createCliDb, type CliDbHandle } from "../../prisma/cli-db";
+import { createCategoryFixture } from "./fixtures";
 
 const TEST_DB_URL = process.env.TEST_DATABASE_URL;
 if (!TEST_DB_URL) {
@@ -31,6 +32,11 @@ if (!TEST_DB_URL) {
 
 describe("DDPos P1/P2 Hardening regressions", () => {
   let dbHandle: CliDbHandle;
+  let cakesCategoryId: string;
+  let snacksCategoryId: string;
+  let cookiesCategoryId: string;
+  let setsCategoryId: string;
+  let partsCategoryId: string;
   let dbHandle2: CliDbHandle;
   let managerActor: AuthUser;
   let cashierActor: AuthUser;
@@ -67,10 +73,17 @@ describe("DDPos P1/P2 Hardening regressions", () => {
         "Sale",
         "Session",
         "Product",
+        "Category",
         "StoreSettings",
         "User"
       RESTART IDENTITY CASCADE
     `);
+
+    cakesCategoryId = await createCategoryFixture(prisma, "Cakes");
+    snacksCategoryId = await createCategoryFixture(prisma, "Snacks");
+    cookiesCategoryId = await createCategoryFixture(prisma, "Cookies");
+    setsCategoryId = await createCategoryFixture(prisma, "Sets");
+    partsCategoryId = await createCategoryFixture(prisma, "Parts");
 
     await prisma.storeSettings.create({
       data: {
@@ -106,7 +119,7 @@ describe("DDPos P1/P2 Hardening regressions", () => {
       const cake = await createProduct(prisma, managerActor, {
         sku: "CAKE-400",
         name: "Cake 400",
-        category: "Cakes",
+        categoryId: cakesCategoryId,
         priceMinor: 40000,
         openingStock: 10,
       });
@@ -175,7 +188,7 @@ describe("DDPos P1/P2 Hardening regressions", () => {
       const item = await createProduct(prisma, managerActor, {
         sku: "ITEM-100",
         name: "Item 100",
-        category: "Snacks",
+        categoryId: snacksCategoryId,
         priceMinor: 10000,
         openingStock: 20,
       });
@@ -231,7 +244,7 @@ describe("DDPos P1/P2 Hardening regressions", () => {
       const item = await createProduct(prisma, managerActor, {
         sku: "B4G1-100",
         name: "Cookie",
-        category: "Cookies",
+        categoryId: cookiesCategoryId,
         priceMinor: 10000,
         openingStock: 20,
       });
@@ -312,14 +325,14 @@ describe("DDPos P1/P2 Hardening regressions", () => {
       const candidate = await createProduct(prisma, managerActor, {
         sku: "PHYS-BUNDLE",
         name: "Has Stock",
-        category: "Sets",
+        categoryId: setsCategoryId,
         priceMinor: 25000,
         openingStock: 5,
       });
       const comp = await createProduct(prisma, managerActor, {
         sku: "COMP-1",
         name: "Component 1",
-        category: "Parts",
+        categoryId: partsCategoryId,
         priceMinor: 10000,
         openingStock: 10,
       });
@@ -356,21 +369,21 @@ describe("DDPos P1/P2 Hardening regressions", () => {
       const compA = await createProduct(prisma, managerActor, {
         sku: "CA",
         name: "Comp A",
-        category: "Parts",
+        categoryId: partsCategoryId,
         priceMinor: 10000,
         openingStock: 10,
       });
       const compB = await createProduct(prisma, managerActor, {
         sku: "CB",
         name: "Comp B",
-        category: "Parts",
+        categoryId: partsCategoryId,
         priceMinor: 10000,
         openingStock: 10,
       });
       const bundle = await createProduct(prisma, managerActor, {
         sku: "BNDL-HIST",
         name: "Bundle Hist",
-        category: "Sets",
+        categoryId: setsCategoryId,
         priceMinor: 18000,
         openingStock: 0,
       });
@@ -410,7 +423,7 @@ describe("DDPos P1/P2 Hardening regressions", () => {
       const item = await createProduct(prisma, managerActor, {
         sku: "VC-1",
         name: "VoidRace",
-        category: "Cakes",
+        categoryId: cakesCategoryId,
         priceMinor: 15000,
         openingStock: 5,
       });
@@ -463,7 +476,7 @@ describe("DDPos P1/P2 Hardening regressions", () => {
       const item = await createProduct(prisma, managerActor, {
         sku: "IDEM-5",
         name: "Idempotent Item",
-        category: "Cakes",
+        categoryId: cakesCategoryId,
         priceMinor: 10000,
         openingStock: 10,
       });
@@ -494,14 +507,14 @@ describe("DDPos P1/P2 Hardening regressions", () => {
       const comp = await createProduct(prisma, managerActor, {
         sku: "SHARED-COMP",
         name: "Shared Component",
-        category: "Parts",
+        categoryId: partsCategoryId,
         priceMinor: 5000,
         openingStock: 5,
       });
       const bundle = await createProduct(prisma, managerActor, {
         sku: "SHARED-BNDL",
         name: "Shared Bundle",
-        category: "Sets",
+        categoryId: setsCategoryId,
         priceMinor: 9000,
         openingStock: 0,
       });
@@ -561,21 +574,21 @@ describe("DDPos P1/P2 Hardening regressions", () => {
       const compA = await createProduct(prisma, managerActor, {
         sku: "SC-A",
         name: "SC A",
-        category: "Parts",
+        categoryId: partsCategoryId,
         priceMinor: 5000,
         openingStock: 5,
       });
       const compB = await createProduct(prisma, managerActor, {
         sku: "SC-B",
         name: "SC B",
-        category: "Parts",
+        categoryId: partsCategoryId,
         priceMinor: 5000,
         openingStock: 5,
       });
       const bundle = await createProduct(prisma, managerActor, {
         sku: "SC-BNDL",
         name: "SC Bundle",
-        category: "Sets",
+        categoryId: setsCategoryId,
         priceMinor: 9000,
         openingStock: 0,
       });
@@ -612,7 +625,7 @@ describe("DDPos P1/P2 Hardening regressions", () => {
       const item = await createProduct(prisma, managerActor, {
         sku: "INV-100",
         name: "Invariant Cake",
-        category: "Cakes",
+        categoryId: cakesCategoryId,
         priceMinor: 10000,
         openingStock: 20,
       });

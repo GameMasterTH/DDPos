@@ -13,6 +13,7 @@ import { voidSale } from "@/modules/sales/queries";
 import { checkoutSale } from "@/modules/sales/service";
 import { computeShiftDrawerTotals, openShift } from "@/modules/shifts/service";
 import { createCliDb, type CliDbHandle } from "../../prisma/cli-db";
+import { createCategoryFixture } from "./fixtures";
 
 const TEST_DB_URL = process.env.TEST_DATABASE_URL;
 if (!TEST_DB_URL) {
@@ -23,6 +24,9 @@ if (!TEST_DB_URL) {
 
 describe("Promotions (Buy-4-Get-1) & Virtual-SKU Bundles integration", () => {
   let dbHandle: CliDbHandle;
+  let cakeCategoryId: string;
+  let beverageCategoryId: string;
+  let bundleCategoryId: string;
   let managerActor: AuthUser;
   let cashierActor: AuthUser;
   let shiftId: string;
@@ -56,10 +60,15 @@ describe("Promotions (Buy-4-Get-1) & Virtual-SKU Bundles integration", () => {
         "BundleComponent",
         "Promotion",
         "Product",
+        "Category",
         "StoreSettings",
         "User"
       RESTART IDENTITY CASCADE
     `);
+
+    cakeCategoryId = await createCategoryFixture(prisma, "Cake");
+    beverageCategoryId = await createCategoryFixture(prisma, "Beverage");
+    bundleCategoryId = await createCategoryFixture(prisma, "Bundle");
 
     await prisma.storeSettings.create({
       data: {
@@ -106,7 +115,7 @@ describe("Promotions (Buy-4-Get-1) & Virtual-SKU Bundles integration", () => {
     const cake = await createProduct(prisma, managerActor, {
       sku: "PROMO-CAKE-1",
       name: "Pandan Cupcake",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 10000,
       openingStock: 30,
     });
@@ -193,7 +202,7 @@ describe("Promotions (Buy-4-Get-1) & Virtual-SKU Bundles integration", () => {
     const cake = await createProduct(prisma, managerActor, {
       sku: "PROMO-LOW-1",
       name: "Limited Tart",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 10000,
       openingStock: 4,
     });
@@ -229,7 +238,7 @@ describe("Promotions (Buy-4-Get-1) & Virtual-SKU Bundles integration", () => {
     const cake = await createProduct(prisma, managerActor, {
       sku: "PROMO-TAMPER-1",
       name: "Tamper Test Cake",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 10000,
       openingStock: 10,
     });
@@ -264,7 +273,7 @@ describe("Promotions (Buy-4-Get-1) & Virtual-SKU Bundles integration", () => {
     const cake = await createProduct(prisma, managerActor, {
       sku: "PROMO-VOID-1",
       name: "Void Test Cupcake",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 10000,
       openingStock: 5,
     });
@@ -321,21 +330,21 @@ describe("Promotions (Buy-4-Get-1) & Virtual-SKU Bundles integration", () => {
     const compA = await createProduct(prisma, managerActor, {
       sku: "COMP-CAKE-A",
       name: "Chocolate Slice",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 12000,
       openingStock: 10,
     });
     const compB = await createProduct(prisma, managerActor, {
       sku: "COMP-DRINK-B",
       name: "Iced Tea",
-      category: "Beverage",
+      categoryId: beverageCategoryId,
       priceMinor: 6000,
       openingStock: 10,
     });
     const bundle = await createProduct(prisma, managerActor, {
       sku: "BUNDLE-SET-1",
       name: "Afternoon Tea Set",
-      category: "Bundle",
+      categoryId: bundleCategoryId,
       priceMinor: 25000,
       openingStock: 0,
     });
@@ -400,14 +409,14 @@ describe("Promotions (Buy-4-Get-1) & Virtual-SKU Bundles integration", () => {
     const p1 = await createProduct(prisma, managerActor, {
       sku: "RBAC-BUNDLE-1",
       name: "RBAC Bundle",
-      category: "Bundle",
+      categoryId: bundleCategoryId,
       priceMinor: 20000,
       openingStock: 0,
     });
     const p2 = await createProduct(prisma, managerActor, {
       sku: "RBAC-COMP-1",
       name: "RBAC Component",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 10000,
       openingStock: 10,
     });
@@ -436,7 +445,7 @@ describe("Promotions (Buy-4-Get-1) & Virtual-SKU Bundles integration", () => {
     const cake = await createProduct(prisma, managerActor, {
       sku: "PROMO-REC-1",
       name: "Reconcile Cupcake",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 10000,
       openingStock: 20,
     });

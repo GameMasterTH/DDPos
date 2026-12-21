@@ -19,6 +19,7 @@ export interface ProductDTO {
   id: string;
   sku: string;
   name: string;
+  categoryId: string;
   category: string;
   priceMinor: number;
   stockQty: number;
@@ -49,7 +50,8 @@ const PRODUCT_SELECT = {
   id: true,
   sku: true,
   name: true,
-  category: true,
+  categoryId: true,
+  categoryMaster: { select: { name: true } },
   priceMinor: true,
   stockQty: true,
   unitName: true,
@@ -60,6 +62,22 @@ const PRODUCT_SELECT = {
   createdAt: true,
   updatedAt: true,
 } as const;
+
+function toProductDTO({ categoryMaster, ...product }: Prisma.ProductGetPayload<{ select: typeof PRODUCT_SELECT }>): ProductDTO {
+  return { ...product, category: categoryMaster.name };
+}
+
+async function requireActiveCategory(tx: Prisma.TransactionClient, categoryId: string) {
+  // Hold the row through commit to prevent deactivation during assignment.
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM "Category" WHERE id = ${categoryId} AND active FOR SHARE
+  `;
+  if (!rows.length) {
+    throw new AppError("VALIDATION_ERROR", "กรุณาเลือกหมวดหมู่ที่ใช้งานอยู่", {
+      categoryId: ["กรุณาเลือกหมวดหมู่ที่ใช้งานอยู่"],
+    });
+  }
+}
 
 function parseOrThrow<T>(
   parsed:
@@ -110,36 +128,38 @@ export async function listProducts(
     where.OR = [
       { name: { contains: query.search, mode: "insensitive" } },
       { sku: { contains: query.search, mode: "insensitive" } },
-      { category: { contains: query.search, mode: "insensitive" } },
+      { categoryMaster: { name: { contains: query.search, mode: "insensitive" } } },
     ];
   }
 
-  const [totalCount, items, allProductAgg, activeProductsCount, categories] =
+  const [totalCount, allProductAgg, activeProductsCount, categories] =
     await Promise.all([
       prisma.product.count({ where }),
-      prisma.product.findMany({
-        where,
-        select: PRODUCT_SELECT,
-        orderBy: [{ active: "desc" }, { name: "asc" }],
-        skip: (query.page - 1) * query.pageSize,
-        take: query.pageSize,
-      }),
       prisma.product.aggregate({
         _count: { id: true },
         _sum: { stockQty: true },
       }),
       prisma.product.count({ where: { active: true } }),
       prisma.product.findMany({
-        select: { category: true },
-        distinct: ["category"],
+        select: { categoryId: true },
+        distinct: ["categoryId"],
       }),
     ]);
 
   const totalPages = Math.max(1, Math.ceil(totalCount / query.pageSize));
 
+  const page = Math.min(query.page, totalPages);
+  const items = await prisma.product.findMany({
+    where,
+    select: PRODUCT_SELECT,
+    orderBy: [{ active: "desc" }, { name: "asc" }, { id: "asc" }],
+    skip: (page - 1) * query.pageSize,
+    take: query.pageSize,
+  });
+
   return {
-    items,
-    page: Math.min(query.page, totalPages),
+    items: items.map(toProductDTO),
+    page,
     pageSize: query.pageSize,
     totalCount,
     totalPages,
@@ -193,7 +213,7 @@ export async function listActiveProductsForPos(
   });
 
   return products.map(({ bundleComponents, ...product }) => ({
-    ...product,
+    ...toProductDTO(product),
     stockQty: product.isBundle
       ? computeBundleAvailability(bundleComponents)
       : product.stockQty,
@@ -244,7 +264,7 @@ export async function lookupActiveProductBySku(
   }
 
   return {
-    ...productWithoutBundleComponents,
+    ...toProductDTO(productWithoutBundleComponents),
     stockQty: effectiveStockQty,
   };
 }
@@ -260,11 +280,12 @@ export async function createProduct(
 
   try {
     return await prisma.$transaction(async (tx) => {
+      await requireActiveCategory(tx, input.categoryId);
       const created = await tx.product.create({
         data: {
           sku: input.sku,
           name: input.name,
-          category: input.category,
+          categoryId: input.categoryId,
           priceMinor: input.priceMinor,
           stockQty: input.openingStock,
           unitName: input.unitName,
@@ -304,7 +325,7 @@ export async function createProduct(
         },
       });
 
-      return created;
+      return toProductDTO(created);
     });
   } catch (err) {
     if (
@@ -341,13 +362,17 @@ export async function updateProduct(
         throw new AppError("NOT_FOUND", "Product not found.");
       }
 
+      if (existing.categoryId !== input.categoryId) {
+        await requireActiveCategory(tx, input.categoryId);
+      }
+
       // Stock is intentionally NOT editable via updateProduct; use adjustStock instead.
       const updated = await tx.product.update({
         where: { id: input.id },
         data: {
           sku: input.sku,
           name: input.name,
-          category: input.category,
+          categoryId: existing.categoryId === input.categoryId ? undefined : input.categoryId,
           priceMinor: input.priceMinor,
           unitName: input.unitName,
           variantGroup:
@@ -368,7 +393,8 @@ export async function updateProduct(
           metadata: {
             sku: updated.sku,
             name: updated.name,
-            category: updated.category,
+            categoryId: updated.categoryId,
+            category: updated.categoryMaster.name,
             previousPriceMinor: existing.priceMinor,
             priceMinor: updated.priceMinor,
             unitName: updated.unitName,
@@ -378,7 +404,7 @@ export async function updateProduct(
         },
       });
 
-      return updated;
+      return toProductDTO(updated);
     });
   } catch (err) {
     if (err instanceof AppError) {
@@ -436,6 +462,6 @@ export async function setProductActive(
       },
     });
 
-    return updated;
+    return toProductDTO(updated);
   });
 }

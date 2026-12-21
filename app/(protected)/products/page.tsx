@@ -1,3 +1,4 @@
+import { listCategories } from "@/modules/categories/service";
 import ProductsClient from "@/components/products/ProductsClient";
 import { requireRole } from "@/lib/server/auth";
 import { db } from "@/lib/server/db";
@@ -22,7 +23,7 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
   const session = await requireRole("MANAGER");
   const params = await searchParams;
 
-  const search = typeof params.search === "string" ? params.search.trim() : "";
+  const search = typeof params.search === "string" ? params.search.trim().slice(0, 100) : "";
   const activeFilter: "all" | "active" | "inactive" =
     params.status === "active" || params.status === "inactive"
       ? params.status
@@ -30,7 +31,7 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
   const parsedPage = Number.parseInt(params.page ?? "1", 10);
   const page = Number.isInteger(parsedPage) && parsedPage > 0 ? parsedPage : 1;
 
-  const [data, conversionRules, stockConversions, allActiveProducts] =
+  const [data, conversionRules, stockConversions, allActiveProducts, categories] =
     await Promise.all([
       listProducts(db, session.user, {
         search,
@@ -41,10 +42,12 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
       listConversionRules(db, session.user),
       listStockConversions(db, session.user, 20),
       listActiveProductsForPos(db, session.user),
+      listCategories(db, session.user),
     ]);
 
   return (
     <ProductsClient
+      categories={categories}
       initialData={data}
       initialSearch={search}
       initialActiveFilter={activeFilter}

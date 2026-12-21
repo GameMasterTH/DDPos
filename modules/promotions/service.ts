@@ -104,7 +104,7 @@ function toBundleProductDTO(row: {
   id: string;
   sku: string;
   name: string;
-  category: string;
+  categoryMaster: { name: string };
   priceMinor: number;
   active: boolean;
   bundleComponents: Array<{
@@ -123,7 +123,7 @@ function toBundleProductDTO(row: {
     id: row.id,
     sku: row.sku,
     name: row.name,
-    category: row.category,
+    category: row.categoryMaster.name,
     priceMinor: row.priceMinor,
     active: row.active,
     components: row.bundleComponents.map((c) => ({
@@ -426,6 +426,7 @@ export async function setBundleComponents(
     const reloaded = await tx.product.findUniqueOrThrow({
       where: { id: input.bundleProductId },
       include: {
+        categoryMaster: { select: { name: true } },
         bundleComponents: {
           include: {
             componentProduct: {
@@ -471,6 +472,7 @@ export async function listBundleProducts(
   const rows = await prisma.product.findMany({
     where: { isBundle: true },
     include: {
+      categoryMaster: { select: { name: true } },
       bundleComponents: {
         include: {
           componentProduct: {

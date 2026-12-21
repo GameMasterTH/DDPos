@@ -3,6 +3,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { hashPassword } from "@/lib/server/password";
 import type { AuthUser } from "@/lib/server/session";
 import {
+  listCategories,
+  saveCategory,
+  setCategoryActive,
+} from "@/modules/categories/service";
+import {
   adjustStock,
   listInventoryMovements,
 } from "@/modules/inventory/service";
@@ -15,6 +20,7 @@ import {
   updateProduct,
 } from "@/modules/products/service";
 import { createCliDb, type CliDbHandle } from "../../prisma/cli-db";
+import { createCategoryFixture } from "./fixtures";
 
 const TEST_DB_URL = process.env.TEST_DATABASE_URL;
 if (!TEST_DB_URL) {
@@ -23,6 +29,10 @@ if (!TEST_DB_URL) {
 
 describe("Products CRUD & Inventory Movements integration", () => {
   let dbHandle: CliDbHandle;
+  let cakeCategoryId: string;
+  let browniesCategoryId: string;
+  let tartCategoryId: string;
+  let cookieCategoryId: string;
   let managerActor: AuthUser;
   let cashierActor: AuthUser;
 
@@ -55,10 +65,16 @@ describe("Products CRUD & Inventory Movements integration", () => {
         "BundleComponent",
         "Promotion",
         "Product",
+        "Category",
         "StoreSettings",
         "User"
       RESTART IDENTITY CASCADE
     `);
+
+    cakeCategoryId = await createCategoryFixture(prisma, "Cake");
+    browniesCategoryId = await createCategoryFixture(prisma, "Brownies");
+    tartCategoryId = await createCategoryFixture(prisma, "Tart");
+    cookieCategoryId = await createCategoryFixture(prisma, "Cookie");
 
     const mgr = await prisma.user.create({
       data: {
@@ -87,7 +103,7 @@ describe("Products CRUD & Inventory Movements integration", () => {
     const created = await createProduct(prisma, managerActor, {
       sku: "MC-001",
       name: "Chiffon Cake Pandan",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 16500,
       openingStock: 10,
     });
@@ -107,7 +123,7 @@ describe("Products CRUD & Inventory Movements integration", () => {
       createProduct(prisma, managerActor, {
         sku: "MC-001",
         name: "Duplicate",
-        category: "Cake",
+        categoryId: cakeCategoryId,
         priceMinor: 10000,
         openingStock: 0,
       }),
@@ -136,7 +152,7 @@ describe("Products CRUD & Inventory Movements integration", () => {
     const product = await createProduct(prisma, managerActor, {
       sku: "MC-002",
       name: "Butter Cake Vanilla",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 18500,
       openingStock: 5,
     });
@@ -145,7 +161,7 @@ describe("Products CRUD & Inventory Movements integration", () => {
       id: product.id,
       sku: "MC-002",
       name: "Butter Cake Vanilla Premium",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 19500,
     });
     expect(updated.priceMinor).toBe(19500);
@@ -195,7 +211,7 @@ describe("Products CRUD & Inventory Movements integration", () => {
     const product = await createProduct(prisma, managerActor, {
       sku: "MC-003",
       name: "Brownies Panggang",
-      category: "Brownies",
+      categoryId: browniesCategoryId,
       priceMinor: 19500,
       openingStock: 4,
     });
@@ -205,7 +221,7 @@ describe("Products CRUD & Inventory Movements integration", () => {
       createProduct(prisma, cashierActor, {
         sku: "MC-999",
         name: "Unauthorized",
-        category: "Cake",
+        categoryId: cakeCategoryId,
         priceMinor: 1000,
         openingStock: 1,
       }),
@@ -216,7 +232,7 @@ describe("Products CRUD & Inventory Movements integration", () => {
         id: product.id,
         sku: "MC-003",
         name: "Hacked Price",
-        category: "Brownies",
+        categoryId: browniesCategoryId,
         priceMinor: 100,
       }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -258,7 +274,7 @@ describe("Products CRUD & Inventory Movements integration", () => {
     const activeProduct = await createProduct(prisma, managerActor, {
       sku: "MC-101",
       name: "Matcha Swiss Roll",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 14500,
       openingStock: 6,
     });
@@ -266,7 +282,7 @@ describe("Products CRUD & Inventory Movements integration", () => {
     const inactiveProduct = await createProduct(prisma, managerActor, {
       sku: "MC-102",
       name: "Seasonal Tart",
-      category: "Tart",
+      categoryId: tartCategoryId,
       priceMinor: 12000,
       openingStock: 3,
     });
@@ -278,7 +294,7 @@ describe("Products CRUD & Inventory Movements integration", () => {
     await createProduct(prisma, managerActor, {
       sku: "MC-103",
       name: "Sold Out Cookie",
-      category: "Cookie",
+      categoryId: cookieCategoryId,
       priceMinor: 5500,
       openingStock: 0,
     });
@@ -309,5 +325,235 @@ describe("Products CRUD & Inventory Movements integration", () => {
     await expect(
       lookupActiveProductBySku(prisma, null, { sku: "MC-101" }),
     ).rejects.toMatchObject({ code: "UNAUTHENTICATED" });
+  });
+
+  describe("Category management", () => {
+    const categoryDefaults = {
+      parentId: null,
+      description: null,
+      color: null,
+      active: true,
+    };
+
+    it("creates a category hierarchy and updates its metadata", async () => {
+      const { prisma } = dbHandle;
+      const parent = await saveCategory(prisma, managerActor, {
+        ...categoryDefaults,
+        name: "Bakery",
+      });
+      const child = await saveCategory(prisma, managerActor, {
+        ...categoryDefaults,
+        name: "Pastries",
+        parentId: parent.id,
+        description: "Baked daily",
+        color: "red",
+      });
+      const created = await listCategories(prisma, managerActor);
+      expect(created.find(({ id }) => id === child.id)).toMatchObject({
+        name: "Pastries",
+        parentId: parent.id,
+        description: "Baked daily",
+        color: "red",
+        active: true,
+      });
+
+      await saveCategory(prisma, managerActor, {
+        ...categoryDefaults,
+        id: child.id,
+        name: "Breakfast Pastries",
+      });
+      const updated = await listCategories(prisma, managerActor);
+      expect(updated.find(({ id }) => id === child.id)).toMatchObject({
+        ...categoryDefaults,
+        name: "Breakfast Pastries",
+      });
+    });
+
+    it("rejects duplicate names and a move under a descendant", async () => {
+      const { prisma } = dbHandle;
+      const parent = await saveCategory(prisma, managerActor, {
+        ...categoryDefaults,
+        name: "Seasonal",
+      });
+      const child = await saveCategory(prisma, managerActor, {
+        ...categoryDefaults,
+        name: "Holiday",
+        parentId: parent.id,
+      });
+      const grandchild = await saveCategory(prisma, managerActor, {
+        ...categoryDefaults,
+        name: "Year End",
+        parentId: child.id,
+      });
+
+      await expect(
+        saveCategory(prisma, managerActor, {
+          ...categoryDefaults,
+          name: "seasonal",
+        }),
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      await expect(
+        saveCategory(prisma, managerActor, {
+          ...categoryDefaults,
+          id: parent.id,
+          name: parent.name,
+          parentId: grandchild.id,
+        }),
+      ).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+
+      const categories = await listCategories(prisma, managerActor);
+      expect(
+        categories.filter(({ name }) => name.toLowerCase() === "seasonal"),
+      ).toHaveLength(1);
+      expect(categories.find(({ id }) => id === parent.id)?.parentId).toBeNull();
+      expect(categories.find(({ id }) => id === child.id)?.parentId).toBe(
+        parent.id,
+      );
+    });
+
+    it("serializes conflicting parent changes and rejects invalid category data", async () => {
+      const { prisma } = dbHandle;
+      for (const name of ["   ", "x".repeat(81)]) {
+        await expect(saveCategory(prisma, managerActor, {
+          ...categoryDefaults, name,
+        })).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+      }
+      await expect(saveCategory(prisma, managerActor, {
+        ...categoryDefaults, id: cakeCategoryId, name: "Cake", parentId: cakeCategoryId,
+      })).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+
+      const changes = await Promise.allSettled([
+        saveCategory(prisma, managerActor, {
+          ...categoryDefaults, id: cakeCategoryId, name: "Cake", parentId: tartCategoryId,
+        }),
+        saveCategory(prisma, managerActor, {
+          ...categoryDefaults, id: tartCategoryId, name: "Tart", parentId: cakeCategoryId,
+        }),
+      ]);
+      expect(changes.filter(result => result.status === "fulfilled")).toHaveLength(1);
+      expect(changes.find(result => result.status === "rejected")?.reason).toMatchObject({
+        code: "VALIDATION_ERROR",
+      });
+    });
+
+    it("resolves category renames in product search and the POS catalog", async () => {
+      const { prisma } = dbHandle;
+      const product = await createProduct(prisma, managerActor, {
+        sku: "CAT-101",
+        name: "Danish",
+        categoryId: cakeCategoryId,
+        priceMinor: 10000,
+        openingStock: 1,
+      });
+
+      await saveCategory(prisma, managerActor, {
+        ...categoryDefaults,
+        id: cakeCategoryId,
+        name: "Oven Favorites",
+      });
+
+      const currentLabel = {
+        id: product.id,
+        categoryId: cakeCategoryId,
+        category: "Oven Favorites",
+      };
+      const results = await listProducts(prisma, managerActor, {
+        search: "oven FAVORITES",
+        page: 99,
+        pageSize: 1,
+      });
+      expect(results.items).toMatchObject([currentLabel]);
+      const oldResults = await listProducts(prisma, managerActor, {
+        search: "Cake",
+      });
+      expect(oldResults.items).toHaveLength(0);
+      await expect(
+        listActiveProductsForPos(prisma, cashierActor),
+      ).resolves.toMatchObject([currentLabel]);
+      await expect(
+        lookupActiveProductBySku(prisma, cashierActor, { sku: product.sku }),
+      ).resolves.toMatchObject(currentLabel);
+    });
+
+    it("retains existing assignments while a category is inactive and rejects new assignments", async () => {
+      const { prisma } = dbHandle;
+      const productInput = {
+        sku: "CAT-201",
+        name: "Danish",
+        categoryId: cakeCategoryId,
+        priceMinor: 10000,
+      };
+      const existing = await createProduct(prisma, managerActor, productInput);
+      const other = await createProduct(prisma, managerActor, {
+        ...productInput,
+        sku: "CAT-202",
+        categoryId: tartCategoryId,
+      });
+
+      await setCategoryActive(prisma, managerActor, {
+        id: cakeCategoryId,
+        active: false,
+      });
+
+      const updated = await updateProduct(prisma, managerActor, {
+        ...productInput,
+        id: existing.id,
+        name: "Almond Danish",
+      });
+      expect(updated).toMatchObject({
+        categoryId: cakeCategoryId,
+        category: "Cake",
+      });
+      await expect(
+        createProduct(prisma, managerActor, { ...productInput, sku: "CAT-203" }),
+      ).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+      await expect(
+        updateProduct(prisma, managerActor, {
+          ...productInput,
+          id: other.id,
+          sku: other.sku,
+        }),
+      ).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+      const inactive = await listCategories(prisma, managerActor);
+      expect(inactive.find(({ id }) => id === cakeCategoryId)?.active).toBe(
+        false,
+      );
+
+      await setCategoryActive(prisma, managerActor, {
+        id: cakeCategoryId,
+        active: true,
+      });
+      await expect(
+        updateProduct(prisma, managerActor, {
+          ...productInput,
+          id: other.id,
+          sku: other.sku,
+        }),
+      ).resolves.toMatchObject({ categoryId: cakeCategoryId, category: "Cake" });
+    });
+
+    it("restricts category listing and mutations to managers", async () => {
+      const { prisma } = dbHandle;
+      const input = { ...categoryDefaults, name: "Bakery" };
+      const toggle = { id: cakeCategoryId, active: false };
+      await expect(listCategories(prisma, cashierActor)).rejects.toMatchObject({
+        code: "FORBIDDEN",
+      });
+      await expect(
+        saveCategory(prisma, cashierActor, input),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(
+        setCategoryActive(prisma, cashierActor, toggle),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(listCategories(prisma, null)).rejects.toMatchObject({
+        code: "UNAUTHENTICATED",
+      });
+      await expect(saveCategory(prisma, null, input)).rejects.toMatchObject({
+        code: "UNAUTHENTICATED",
+      });
+      await expect(
+        setCategoryActive(prisma, null, toggle),
+      ).rejects.toMatchObject({ code: "UNAUTHENTICATED" });
+    });
   });
 });

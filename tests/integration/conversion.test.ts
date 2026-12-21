@@ -12,6 +12,7 @@ import { getDashboardSummary, voidSale } from "@/modules/sales/queries";
 import { checkoutSale } from "@/modules/sales/service";
 import { listLowStockReorderProducts } from "@/modules/suppliers/service";
 import { createCliDb, type CliDbHandle } from "../../prisma/cli-db";
+import { createCategoryFixture } from "./fixtures";
 
 const TEST_DB_URL = process.env.TEST_DATABASE_URL;
 if (!TEST_DB_URL) {
@@ -22,6 +23,7 @@ if (!TEST_DB_URL) {
 
 describe("Product Units, Variants & Inventory Conversion integration", () => {
   let dbHandle: CliDbHandle;
+  let cakeCategoryId: string;
   let managerActor: AuthUser;
   let cashierActor: AuthUser;
 
@@ -54,10 +56,13 @@ describe("Product Units, Variants & Inventory Conversion integration", () => {
         "BundleComponent",
         "Promotion",
         "Product",
+        "Category",
         "StoreSettings",
         "User"
       RESTART IDENTITY CASCADE
     `);
+
+    cakeCategoryId = await createCategoryFixture(prisma, "Cake");
 
     await prisma.storeSettings.create({
       data: {
@@ -108,7 +113,7 @@ describe("Product Units, Variants & Inventory Conversion integration", () => {
     const wholeCake = await createProduct(prisma, managerActor, {
       sku: "CAKE-WHOLE-1",
       name: "Strawberry Shortcake Whole",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 80000,
       openingStock: 3,
       unitName: "whole",
@@ -119,7 +124,7 @@ describe("Product Units, Variants & Inventory Conversion integration", () => {
     const sliceCake = await createProduct(prisma, managerActor, {
       sku: "CAKE-SLICE-1",
       name: "Strawberry Shortcake Slice",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 12000,
       openingStock: 0,
       unitName: "slice",
@@ -198,7 +203,7 @@ describe("Product Units, Variants & Inventory Conversion integration", () => {
     const wholeCake = await createProduct(prisma, managerActor, {
       sku: "CAKE-CONC-WHOLE",
       name: "Chocolate Cake Whole",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 90000,
       openingStock: 2,
       unitName: "whole",
@@ -208,7 +213,7 @@ describe("Product Units, Variants & Inventory Conversion integration", () => {
     const sliceCake = await createProduct(prisma, managerActor, {
       sku: "CAKE-CONC-SLICE",
       name: "Chocolate Cake Slice",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 13000,
       openingStock: 0,
       unitName: "slice",
@@ -281,7 +286,7 @@ describe("Product Units, Variants & Inventory Conversion integration", () => {
     const wholeCake = await createProduct(prisma, managerActor, {
       sku: "CAKE-IDEM-WHOLE",
       name: "Matcha Cake Whole",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 85000,
       openingStock: 2,
       unitName: "whole",
@@ -290,7 +295,7 @@ describe("Product Units, Variants & Inventory Conversion integration", () => {
     const sliceCake = await createProduct(prisma, managerActor, {
       sku: "CAKE-IDEM-SLICE",
       name: "Matcha Cake Slice",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 12500,
       openingStock: 0,
       unitName: "slice",
@@ -353,7 +358,7 @@ describe("Product Units, Variants & Inventory Conversion integration", () => {
     const wholeCake = await createProduct(prisma, managerActor, {
       sku: "CAKE-SNAP-WHOLE",
       name: "Vanilla Cake Whole",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 70000,
       openingStock: 2,
       unitName: "whole",
@@ -362,7 +367,7 @@ describe("Product Units, Variants & Inventory Conversion integration", () => {
     const sliceCake = await createProduct(prisma, managerActor, {
       sku: "CAKE-SNAP-SLICE",
       name: "Vanilla Cake Slice",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 10000,
       openingStock: 0,
       unitName: "slice",
@@ -404,7 +409,7 @@ describe("Product Units, Variants & Inventory Conversion integration", () => {
       id: wholeCake.id,
       sku: wholeCake.sku,
       name: wholeCake.name,
-      category: wholeCake.category,
+      categoryId: wholeCake.categoryId,
       priceMinor: wholeCake.priceMinor,
       unitName: "full-cake",
     });
@@ -412,7 +417,7 @@ describe("Product Units, Variants & Inventory Conversion integration", () => {
       id: sliceCake.id,
       sku: sliceCake.sku,
       name: sliceCake.name,
-      category: sliceCake.category,
+      categoryId: sliceCake.categoryId,
       priceMinor: sliceCake.priceMinor,
       unitName: "piece",
     });
@@ -453,7 +458,7 @@ describe("Product Units, Variants & Inventory Conversion integration", () => {
     const wholeCake = await createProduct(prisma, managerActor, {
       sku: "CAKE-RBAC-WHOLE",
       name: "Lemon Cake Whole",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 75000,
       openingStock: 2,
       unitName: "whole",
@@ -462,7 +467,7 @@ describe("Product Units, Variants & Inventory Conversion integration", () => {
     const sliceCake = await createProduct(prisma, managerActor, {
       sku: "CAKE-RBAC-SLICE",
       name: "Lemon Cake Slice",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 11000,
       openingStock: 0,
       unitName: "slice",
@@ -498,7 +503,7 @@ describe("Product Units, Variants & Inventory Conversion integration", () => {
     const lowSku = await createProduct(prisma, managerActor, {
       sku: "LOW-SKU-1",
       name: "Slice Low Stock",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 12000,
       openingStock: 8,
       unitName: "slice",
@@ -508,7 +513,7 @@ describe("Product Units, Variants & Inventory Conversion integration", () => {
     const healthySku = await createProduct(prisma, managerActor, {
       sku: "OK-SKU-1",
       name: "Whole Healthy Stock",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 80000,
       openingStock: 3,
       unitName: "whole",

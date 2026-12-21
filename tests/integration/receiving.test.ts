@@ -15,6 +15,7 @@ import {
   setSupplierActive,
 } from "@/modules/suppliers/service";
 import { createCliDb, type CliDbHandle } from "../../prisma/cli-db";
+import { createCategoryFixture } from "./fixtures";
 
 const TEST_DB_URL = process.env.TEST_DATABASE_URL;
 if (!TEST_DB_URL) {
@@ -25,6 +26,8 @@ if (!TEST_DB_URL) {
 
 describe("Suppliers & Stock Receiving integration", () => {
   let dbHandle: CliDbHandle;
+  let cakeCategoryId: string;
+  let tartCategoryId: string;
   let managerActor: AuthUser;
   let cashierActor: AuthUser;
 
@@ -57,10 +60,14 @@ describe("Suppliers & Stock Receiving integration", () => {
         "BundleComponent",
         "Promotion",
         "Product",
+        "Category",
         "StoreSettings",
         "User"
       RESTART IDENTITY CASCADE
     `);
+
+    cakeCategoryId = await createCategoryFixture(prisma, "Cake");
+    tartCategoryId = await createCategoryFixture(prisma, "Tart");
 
     await prisma.storeSettings.create({
       data: {
@@ -154,7 +161,7 @@ describe("Suppliers & Stock Receiving integration", () => {
     const product = await createProduct(prisma, managerActor, {
       sku: "MC-RCV-RBAC",
       name: "Butter Cake",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 18000,
       openingStock: 5,
     });
@@ -207,7 +214,7 @@ describe("Suppliers & Stock Receiving integration", () => {
     const product = await createProduct(prisma, managerActor, {
       sku: "MC-RCV-DRAFT",
       name: "Pandan Chiffon",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 16500,
       openingStock: 4,
     });
@@ -257,7 +264,7 @@ describe("Suppliers & Stock Receiving integration", () => {
     const product = await createProduct(prisma, managerActor, {
       sku: "MC-RCV-POST",
       name: "Dark Chocolate Cake",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 22000,
       openingStock: 5,
     });
@@ -319,7 +326,7 @@ describe("Suppliers & Stock Receiving integration", () => {
     const product = await createProduct(prisma, managerActor, {
       sku: "MC-RCV-RACE",
       name: "Vanilla Swiss Roll",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 15000,
       openingStock: 2,
     });
@@ -373,7 +380,7 @@ describe("Suppliers & Stock Receiving integration", () => {
     const product = await createProduct(prisma, managerActor, {
       sku: "MC-RCV-CANCEL",
       name: "Lemon Tart",
-      category: "Tart",
+      categoryId: tartCategoryId,
       priceMinor: 12000,
       openingStock: 3,
     });
@@ -420,28 +427,28 @@ describe("Suppliers & Stock Receiving integration", () => {
     const zeroStockActive = await createProduct(prisma, managerActor, {
       sku: "MC-LOW-0",
       name: "Zero Stock Active",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 10000,
       openingStock: 0,
     });
     const boundaryActive = await createProduct(prisma, managerActor, {
       sku: "MC-LOW-5",
       name: "Boundary Stock Active",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 10000,
       openingStock: 5,
     });
     await createProduct(prisma, managerActor, {
       sku: "MC-OK-6",
       name: "Healthy Stock Active",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 10000,
       openingStock: 6,
     });
     const lowInactive = await createProduct(prisma, managerActor, {
       sku: "MC-LOW-INACT",
       name: "Low Stock Inactive",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 10000,
       openingStock: 2,
     });

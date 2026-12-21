@@ -5,6 +5,7 @@ import type { AuthUser } from "@/lib/server/session";
 import { createProduct, updateProduct } from "@/modules/products/service";
 import { checkoutSale } from "@/modules/sales/service";
 import { createCliDb, type CliDbHandle } from "../../prisma/cli-db";
+import { createCategoryFixture } from "./fixtures";
 
 const TEST_DB_URL = process.env.TEST_DATABASE_URL;
 if (!TEST_DB_URL) {
@@ -13,6 +14,8 @@ if (!TEST_DB_URL) {
 
 describe("Atomic POS Checkout & Immutable Receipt integration", () => {
   let dbHandle: CliDbHandle;
+  let cakeCategoryId: string;
+  let browniesCategoryId: string;
   let managerActor: AuthUser;
   let cashierActor: AuthUser;
 
@@ -45,10 +48,14 @@ describe("Atomic POS Checkout & Immutable Receipt integration", () => {
         "BundleComponent",
         "Promotion",
         "Product",
+        "Category",
         "StoreSettings",
         "User"
       RESTART IDENTITY CASCADE
     `);
+
+    cakeCategoryId = await createCategoryFixture(prisma, "Cake");
+    browniesCategoryId = await createCategoryFixture(prisma, "Brownies");
 
     await prisma.storeSettings.create({
       data: {
@@ -99,7 +106,7 @@ describe("Atomic POS Checkout & Immutable Receipt integration", () => {
     const p1 = await createProduct(prisma, managerActor, {
       sku: "MC-001",
       name: "Chiffon Cake Pandan",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 16500,
       openingStock: 10,
     });
@@ -107,7 +114,7 @@ describe("Atomic POS Checkout & Immutable Receipt integration", () => {
     const p2 = await createProduct(prisma, managerActor, {
       sku: "MC-002",
       name: "Butter Cake Vanilla",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 18500,
       openingStock: 5,
     });
@@ -155,7 +162,7 @@ describe("Atomic POS Checkout & Immutable Receipt integration", () => {
     const p1 = await createProduct(prisma, managerActor, {
       sku: "MC-010",
       name: "Available Item",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 10000,
       openingStock: 10,
     });
@@ -163,7 +170,7 @@ describe("Atomic POS Checkout & Immutable Receipt integration", () => {
     const p2 = await createProduct(prisma, managerActor, {
       sku: "MC-011",
       name: "Low Stock Item",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 10000,
       openingStock: 1,
     });
@@ -198,7 +205,7 @@ describe("Atomic POS Checkout & Immutable Receipt integration", () => {
     const lastItem = await createProduct(prisma, managerActor, {
       sku: "MC-LAST-1",
       name: "Last Cake",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 25000,
       openingStock: 1,
     });
@@ -249,7 +256,7 @@ describe("Atomic POS Checkout & Immutable Receipt integration", () => {
     const product = await createProduct(prisma, managerActor, {
       sku: "MC-IDEM",
       name: "Marble Cake",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 17500,
       openingStock: 10,
     });
@@ -291,7 +298,7 @@ describe("Atomic POS Checkout & Immutable Receipt integration", () => {
     const product = await createProduct(prisma, managerActor, {
       sku: "MC-PRICE",
       name: "Brownies Panggang",
-      category: "Brownies",
+      categoryId: browniesCategoryId,
       priceMinor: 19500,
       openingStock: 6,
     });
@@ -301,7 +308,7 @@ describe("Atomic POS Checkout & Immutable Receipt integration", () => {
       id: product.id,
       sku: "MC-PRICE",
       name: "Brownies Panggang",
-      category: "Brownies",
+      categoryId: browniesCategoryId,
       priceMinor: 21000,
     });
 

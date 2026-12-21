@@ -9,6 +9,7 @@ import { exportSalesCsv } from "@/modules/reports/service";
 import { checkoutSale } from "@/modules/sales/service";
 import { openShift } from "@/modules/shifts/service";
 import { createCliDb, type CliDbHandle } from "../../prisma/cli-db";
+import { createCategoryFixture } from "./fixtures";
 
 const TEST_DB_URL = process.env.TEST_DATABASE_URL;
 if (!TEST_DB_URL) {
@@ -19,6 +20,9 @@ if (!TEST_DB_URL) {
 
 describe("DDPos Final Release Gate v1.0 — A2 & A4", () => {
   let dbHandle: CliDbHandle;
+  let cakesCategoryId: string;
+  let partsCategoryId: string;
+  let setsCategoryId: string;
   let dbHandle2: CliDbHandle;
   let managerActor: AuthUser;
   let cashierActor: AuthUser;
@@ -54,10 +58,15 @@ describe("DDPos Final Release Gate v1.0 — A2 & A4", () => {
         "Sale",
         "Session",
         "Product",
+        "Category",
         "StoreSettings",
         "User"
       RESTART IDENTITY CASCADE
     `);
+
+    cakesCategoryId = await createCategoryFixture(prisma, "Cakes");
+    partsCategoryId = await createCategoryFixture(prisma, "Parts");
+    setsCategoryId = await createCategoryFixture(prisma, "Sets");
 
     await prisma.storeSettings.create({
       data: {
@@ -88,7 +97,7 @@ describe("DDPos Final Release Gate v1.0 — A2 & A4", () => {
     const item = await createProduct(prisma, managerActor, {
       sku: "BARRIER-1",
       name: "Barrier Item",
-      category: "Cakes",
+      categoryId: cakesCategoryId,
       priceMinor: 10000,
       openingStock: 10,
     });
@@ -136,14 +145,14 @@ describe("DDPos Final Release Gate v1.0 — A2 & A4", () => {
     const comp = await createProduct(prisma, managerActor, {
       sku: "CNT10-COMP",
       name: "Shared 10",
-      category: "Parts",
+      categoryId: partsCategoryId,
       priceMinor: 5000,
       openingStock: 12,
     });
     const bundle = await createProduct(prisma, managerActor, {
       sku: "CNT10-BNDL",
       name: "Bundle 10",
-      category: "Sets",
+      categoryId: setsCategoryId,
       priceMinor: 9000,
       openingStock: 0,
     });

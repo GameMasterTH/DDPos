@@ -44,11 +44,7 @@ export const createProductSchema = z.object({
     .trim()
     .min(1, "Product name is required")
     .max(120, "Product name must be at most 120 characters"),
-  category: z
-    .string()
-    .trim()
-    .min(1, "Category is required")
-    .max(80, "Category must be at most 80 characters"),
+  categoryId: z.string().trim().min(1, "Category is required").max(128),
   priceMinor: z
     .number()
     .int("Price must be an integer in satang")
@@ -77,11 +73,7 @@ export const updateProductSchema = z.object({
     .trim()
     .min(1, "Product name is required")
     .max(120, "Product name must be at most 120 characters"),
-  category: z
-    .string()
-    .trim()
-    .min(1, "Category is required")
-    .max(80, "Category must be at most 80 characters"),
+  categoryId: z.string().trim().min(1, "Category is required").max(128),
   priceMinor: z
     .number()
     .int("Price must be an integer in satang")

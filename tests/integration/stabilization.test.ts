@@ -25,6 +25,7 @@ import {
 } from "@/modules/shifts/service";
 import { createStockReceiptDraft } from "@/modules/suppliers/service";
 import { createCliDb, type CliDbHandle } from "../../prisma/cli-db";
+import { createCategoryFixture } from "./fixtures";
 
 const TEST_DB_URL = process.env.TEST_DATABASE_URL;
 if (!TEST_DB_URL) {
@@ -35,6 +36,9 @@ if (!TEST_DB_URL) {
 
 describe("DDPos Stabilization & Correctness regressions (P0/P1)", () => {
   let dbHandle: CliDbHandle;
+  let cakeCategoryId: string;
+  let classicCategoryId: string;
+  let bundleCategoryId: string;
   let dbHandle2: CliDbHandle;
   let managerActor: AuthUser;
   let cashierActor: AuthUser;
@@ -70,10 +74,15 @@ describe("DDPos Stabilization & Correctness regressions (P0/P1)", () => {
         "Sale",
         "Session",
         "Product",
+        "Category",
         "StoreSettings",
         "User"
       RESTART IDENTITY CASCADE
     `);
+
+    cakeCategoryId = await createCategoryFixture(prisma, "Cake");
+    classicCategoryId = await createCategoryFixture(prisma, "Classic");
+    bundleCategoryId = await createCategoryFixture(prisma, "Bundle");
 
     await prisma.storeSettings.create({
       data: {
@@ -226,7 +235,7 @@ describe("DDPos Stabilization & Correctness regressions (P0/P1)", () => {
       const product = await createProduct(dbHandle.prisma, managerActor, {
         sku: "STAB-RACE-1",
         name: "Race Cake",
-        category: "Cake",
+        categoryId: cakeCategoryId,
         priceMinor: 15000,
         openingStock: 10,
       });
@@ -316,14 +325,14 @@ describe("DDPos Stabilization & Correctness regressions (P0/P1)", () => {
       const cake = await createProduct(prisma, managerActor, {
         sku: "STAB-B4G1",
         name: "Promo Cake",
-        category: "Cake",
+        categoryId: cakeCategoryId,
         priceMinor: 10000,
         openingStock: 20,
       });
       const legacy = await createProduct(prisma, managerActor, {
         sku: "STAB-LEG",
         name: "Legacy Cake",
-        category: "Classic",
+        categoryId: classicCategoryId,
         priceMinor: 5000,
         openingStock: 10,
       });
@@ -391,7 +400,7 @@ describe("DDPos Stabilization & Correctness regressions (P0/P1)", () => {
       const product = await createProduct(prisma, managerActor, {
         sku: "STAB-TZ",
         name: "TZ Cake",
-        category: "Cake",
+        categoryId: cakeCategoryId,
         priceMinor: 10000,
         openingStock: 10,
       });
@@ -445,7 +454,7 @@ describe("DDPos Stabilization & Correctness regressions (P0/P1)", () => {
       const product = await createProduct(prisma, managerActor, {
         sku: "STAB-VOID-1",
         name: "Void Cake",
-        category: "Cake",
+        categoryId: cakeCategoryId,
         priceMinor: 40000,
         openingStock: 5,
       });
@@ -511,14 +520,14 @@ describe("DDPos Stabilization & Correctness regressions (P0/P1)", () => {
       const compA = await createProduct(prisma, managerActor, {
         sku: "STAB-CMP-A",
         name: "Component A",
-        category: "Cake",
+        categoryId: cakeCategoryId,
         priceMinor: 10000,
         openingStock: 10,
       });
       const compB = await createProduct(prisma, managerActor, {
         sku: "STAB-CMP-B",
         name: "Component B",
-        category: "Cake",
+        categoryId: cakeCategoryId,
         priceMinor: 10000,
         openingStock: 9,
       });
@@ -526,7 +535,7 @@ describe("DDPos Stabilization & Correctness regressions (P0/P1)", () => {
       const bundle = await createProduct(prisma, managerActor, {
         sku: "STAB-BND-1",
         name: "Gift Box",
-        category: "Bundle",
+        categoryId: bundleCategoryId,
         priceMinor: 40000,
         openingStock: 0,
       });
@@ -579,21 +588,21 @@ describe("DDPos Stabilization & Correctness regressions (P0/P1)", () => {
       const comp = await createProduct(prisma, managerActor, {
         sku: "STAB-INV-C",
         name: "Base Cake",
-        category: "Cake",
+        categoryId: cakeCategoryId,
         priceMinor: 10000,
         openingStock: 10,
       });
       const other = await createProduct(prisma, managerActor, {
         sku: "STAB-INV-O",
         name: "Other Cake",
-        category: "Cake",
+        categoryId: cakeCategoryId,
         priceMinor: 10000,
         openingStock: 5,
       });
       const bundle = await createProduct(prisma, managerActor, {
         sku: "STAB-INV-B",
         name: "Virtual Bundle",
-        category: "Bundle",
+        categoryId: bundleCategoryId,
         priceMinor: 20000,
         openingStock: 0,
       });
@@ -642,14 +651,14 @@ describe("DDPos Stabilization & Correctness regressions (P0/P1)", () => {
       const comp = await createProduct(prisma, managerActor, {
         sku: "STAB-SH-C",
         name: "Shared Cake",
-        category: "Cake",
+        categoryId: cakeCategoryId,
         priceMinor: 10000,
         openingStock: 5,
       });
       const bundle = await createProduct(prisma, managerActor, {
         sku: "STAB-SH-B",
         name: "Box of 3",
-        category: "Bundle",
+        categoryId: bundleCategoryId,
         priceMinor: 28000,
         openingStock: 0,
       });

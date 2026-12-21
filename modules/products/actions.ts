@@ -16,7 +16,7 @@ import {
 export async function createProductAction(input: {
   sku: string;
   name: string;
-  category: string;
+  categoryId: string;
   priceMinor: number;
   openingStock: number;
   unitName?: string;
@@ -39,7 +39,7 @@ export async function updateProductAction(input: {
   id: string;
   sku: string;
   name: string;
-  category: string;
+  categoryId: string;
   priceMinor: number;
   unitName?: string;
   variantGroup?: string | null;

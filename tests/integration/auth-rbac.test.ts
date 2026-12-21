@@ -58,6 +58,7 @@ describe("Custom Session Auth & RBAC integration", () => {
         "BundleComponent",
         "Promotion",
         "Product",
+        "Category",
         "StoreSettings",
         "User"
       RESTART IDENTITY CASCADE

@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createCliDb, type CliDbHandle } from "../../prisma/cli-db";
+import { createCategoryFixture } from "./fixtures";
 
 const TEST_DB_URL = process.env.TEST_DATABASE_URL;
 
@@ -12,6 +13,7 @@ if (!TEST_DB_URL) {
 
 describe("PostgreSQL schema, constraints, and persistence", () => {
   let dbHandle: CliDbHandle;
+  let cakeCategoryId: string;
 
   beforeAll(() => {
     dbHandle = createCliDb(TEST_DB_URL);
@@ -41,13 +43,16 @@ describe("PostgreSQL schema, constraints, and persistence", () => {
         "BundleComponent",
         "Promotion",
         "Product",
+        "Category",
         "StoreSettings",
         "User"
       RESTART IDENTITY CASCADE
     `);
+
+    cakeCategoryId = await createCategoryFixture(dbHandle.prisma, "Cake");
   });
 
-  it("enforces Product CHECK constraints (non-negative priceMinor and stockQty) and unique SKU", async () => {
+  it("enforces Product CHECK constraints, unique SKU, and category FK", async () => {
     const { prisma } = dbHandle;
 
     await expect(
@@ -55,7 +60,7 @@ describe("PostgreSQL schema, constraints, and persistence", () => {
         data: {
           sku: "NEG-PRICE",
           name: "Bad Price",
-          category: "Cake",
+          categoryId: cakeCategoryId,
           priceMinor: -100,
           stockQty: 5,
         },
@@ -67,7 +72,7 @@ describe("PostgreSQL schema, constraints, and persistence", () => {
         data: {
           sku: "NEG-STOCK",
           name: "Bad Stock",
-          category: "Cake",
+          categoryId: cakeCategoryId,
           priceMinor: 10000,
           stockQty: -1,
         },
@@ -78,7 +83,7 @@ describe("PostgreSQL schema, constraints, and persistence", () => {
       data: {
         sku: "SKU-001",
         name: "Pandan Chiffon",
-        category: "Cake",
+        categoryId: cakeCategoryId,
         priceMinor: 16500,
         stockQty: 10,
       },
@@ -89,12 +94,24 @@ describe("PostgreSQL schema, constraints, and persistence", () => {
         data: {
           sku: "SKU-001",
           name: "Duplicate SKU",
-          category: "Cake",
+          categoryId: cakeCategoryId,
           priceMinor: 16500,
           stockQty: 2,
         },
       }),
     ).rejects.toThrow(/Unique constraint|Product_sku_key/i);
+
+    await expect(
+      prisma.product.create({
+        data: {
+          sku: "MISSING-CATEGORY",
+          name: "Invalid Product",
+          categoryId: "missing",
+          priceMinor: 16500,
+          stockQty: 2,
+        },
+      }),
+    ).rejects.toMatchObject({ code: "P2003" });
   });
 
   it("enforces InventoryMovement nonzero delta and Sale/SaleItem/Payment invariants", async () => {
@@ -112,7 +129,7 @@ describe("PostgreSQL schema, constraints, and persistence", () => {
       data: {
         sku: "SKU-002",
         name: "Vanilla Butter Cake",
-        category: "Cake",
+        categoryId: cakeCategoryId,
         priceMinor: 18500,
         stockQty: 5,
       },

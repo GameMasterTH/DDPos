@@ -13,6 +13,7 @@ import {
   recordShiftReconciliationNote,
 } from "@/modules/shifts/service";
 import { createCliDb, type CliDbHandle } from "../../prisma/cli-db";
+import { createCategoryFixture } from "./fixtures";
 
 const TEST_DB_URL = process.env.TEST_DATABASE_URL;
 if (!TEST_DB_URL) {
@@ -21,6 +22,7 @@ if (!TEST_DB_URL) {
 
 describe("Cashier Shifts & Cash Drawer integration", () => {
   let dbHandle: CliDbHandle;
+  let cakeCategoryId: string;
   let managerActor: AuthUser;
   let cashierActor: AuthUser;
 
@@ -53,10 +55,13 @@ describe("Cashier Shifts & Cash Drawer integration", () => {
         "BundleComponent",
         "Promotion",
         "Product",
+        "Category",
         "StoreSettings",
         "User"
       RESTART IDENTITY CASCADE
     `);
+
+    cakeCategoryId = await createCategoryFixture(prisma, "Cake");
 
     await prisma.storeSettings.create({
       data: {
@@ -153,7 +158,7 @@ describe("Cashier Shifts & Cash Drawer integration", () => {
     const product = await createProduct(prisma, managerActor, {
       sku: "MC-SHF-GATE",
       name: "Pandan Cake",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 15000,
       openingStock: 10,
     });
@@ -187,7 +192,7 @@ describe("Cashier Shifts & Cash Drawer integration", () => {
     const product = await createProduct(prisma, managerActor, {
       sku: "MC-SHF-CALC",
       name: "Butter Cake",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 10000,
       openingStock: 10,
     });
@@ -330,7 +335,7 @@ describe("Cashier Shifts & Cash Drawer integration", () => {
     const product = await createProduct(prisma, managerActor, {
       sku: "MC-SHF-XVOID",
       name: "Swiss Roll",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 12000,
       openingStock: 10,
     });
@@ -393,7 +398,7 @@ describe("Cashier Shifts & Cash Drawer integration", () => {
     const product = await createProduct(prisma, managerActor, {
       sku: "MC-SHF-MID",
       name: "Midnight Cake",
-      category: "Cake",
+      categoryId: cakeCategoryId,
       priceMinor: 25000,
       openingStock: 5,
     });
