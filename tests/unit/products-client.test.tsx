@@ -49,6 +49,7 @@ const SAMPLE_PRODUCTS: ProductDTO[] = [
     unitName: "กล่อง",
     variantGroup: null,
     lowStockThreshold: 5,
+    imageUrl: null,
     isBundle: false,
     active: true,
     createdAt: new Date("2026-01-01T00:00:00Z"),
@@ -65,6 +66,7 @@ const SAMPLE_PRODUCTS: ProductDTO[] = [
     unitName: "แก้ว",
     variantGroup: "เย็น",
     lowStockThreshold: 5,
+    imageUrl: null,
     isBundle: false,
     active: false,
     createdAt: new Date("2026-01-02T00:00:00Z"),
@@ -93,13 +95,96 @@ afterEach(() => {
 });
 
 describe("ProductsClient redesign", () => {
+  it("renders header, real tabs, toolbar controls, and product table data", () => {
+    render(
+      <ProductsClient
+        categories={categories}
+        initialData={SAMPLE_LIST}
+        initialSearch=""
+        initialActiveFilter="all"
+        conversionRules={[]}
+        stockConversions={[]}
+        allActiveProducts={SAMPLE_PRODUCTS.filter((p) => p.active)}
+      />,
+    );
+
+    expect(screen.getByRole("heading", { name: "สินค้า" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "เพิ่มสินค้า" })).toBeTruthy();
+
+    expect(screen.getByRole("tab", { name: "สินค้า" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tab", { name: "แปลงหน่วยสต็อก" }).getAttribute("aria-selected")).toBe("false");
+
+    expect(screen.getByPlaceholderText("ค้นหา")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "แสดงรายการที่ปิดใช้งาน" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "รับสินค้าเข้า" }).getAttribute("href")).toBe("/receiving");
+
+    expect(screen.getByRole("cell", { name: "ข้าวเหนียวมะม่วง" })).toBeTruthy();
+    expect(screen.getByRole("cell", { name: "฿400.00" })).toBeTruthy();
+    expect(screen.getAllByText("ใช้งานอยู่").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("ปิดใช้งาน").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("ใกล้หมด").length).toBeGreaterThan(0);
+
+    // No fake checkboxes since bulk actions are not implemented
+    expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
+  });
+
+  it("switches to Stock Conversions tab with click and arrow keys", () => {
+    render(
+      <ProductsClient
+        categories={categories}
+        initialData={SAMPLE_LIST}
+        initialSearch=""
+        initialActiveFilter="all"
+        conversionRules={[]}
+        stockConversions={[]}
+        allActiveProducts={SAMPLE_PRODUCTS.filter((p) => p.active)}
+      />,
+    );
+
+    const productsTab = screen.getByRole("tab", { name: "สินค้า" });
+    fireEvent.keyDown(productsTab, { key: "ArrowRight" });
+    const categoryTab = screen.getByRole("tab", { name: "หมวดหมู่" });
+    expect(categoryTab.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("button", { name: "เพิ่มหมวดหมู่" })).toBeTruthy();
+    fireEvent.keyDown(categoryTab, { key: "ArrowRight" });
+    expect(screen.getByRole("tab", { name: "แปลงหน่วยสต็อก" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("heading", { name: "สร้างกฎการแปลงหน่วย" })).toBeTruthy();
+  });
+
+  it("navigates with search and inactive toggle filters", () => {
+    render(
+      <ProductsClient
+        categories={categories}
+        initialData={SAMPLE_LIST}
+        initialSearch=""
+        initialActiveFilter="all"
+        conversionRules={[]}
+        stockConversions={[]}
+        allActiveProducts={SAMPLE_PRODUCTS.filter((p) => p.active)}
+      />,
+    );
+
+    fireEvent.change(screen.getByPlaceholderText("ค้นหา"), {
+      target: { value: "ชาเย็น" },
+    });
+    fireEvent.submit(screen.getByPlaceholderText("ค้นหา").closest("form")!);
+    expect(pushMock).toHaveBeenCalledWith(
+      `/products?search=${encodeURIComponent("ชาเย็น")}`,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "แสดงรายการที่ปิดใช้งาน" }));
+    expect(pushMock).toHaveBeenCalledWith(
+      `/products?search=${encodeURIComponent("ชาเย็น")}&status=inactive`,
+    );
+  });
+
   it("searches while typing and clears the query without changing the filter", () => {
     vi.useFakeTimers();
     try {
       render(<ProductsClient categories={categories} initialData={SAMPLE_LIST}
         initialSearch="" initialActiveFilter="inactive" conversionRules={[]}
         stockConversions={[]} allActiveProducts={SAMPLE_PRODUCTS} />);
-      const input = screen.getByPlaceholderText("Search by product name, SKU, or category...");
+      const input = screen.getByPlaceholderText("ค้นหา");
       fireEvent.change(input, { target: { value: "CAKE" } });
       vi.advanceTimersByTime(300);
       expect(pushMock).toHaveBeenLastCalledWith("/products?search=CAKE&status=inactive");
@@ -124,4 +209,109 @@ describe("ProductsClient redesign", () => {
     expect(screen.getByRole("cell", { name: "เครื่องดื่ม" })).toBeTruthy();
   });
 
+  it("opens and closes Add Product modal on Escape", () => {
+    render(
+      <ProductsClient
+        categories={categories}
+        initialData={SAMPLE_LIST}
+        initialSearch=""
+        initialActiveFilter="all"
+        conversionRules={[]}
+        stockConversions={[]}
+        allActiveProducts={SAMPLE_PRODUCTS.filter((p) => p.active)}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "เพิ่มสินค้า" }));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "เพิ่มสินค้า" })).toBeTruthy();
+    const select = screen.getByRole("combobox", { name: /หมวดหมู่/ }) as HTMLSelectElement;
+    expect(Array.from(select.options, option => option.value)).toEqual(["", "dessert"]);
+    expect(screen.queryByRole("textbox", { name: /^หมวดหมู่$/ })).toBeNull();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("opens Stock Adjustment modal from row action and renders empty state when filtered empty", () => {
+    const emptyData: ProductListResult = {
+      ...SAMPLE_LIST,
+      items: [],
+      totalCount: 0,
+    };
+
+    const { rerender } = render(
+      <ProductsClient
+        categories={categories}
+        initialData={SAMPLE_LIST}
+        initialSearch=""
+        initialActiveFilter="all"
+        conversionRules={[]}
+        stockConversions={[]}
+        allActiveProducts={SAMPLE_PRODUCTS.filter((p) => p.active)}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "ปรับสต็อกและประวัติ ข้าวเหนียวมะม่วง" }),
+    );
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "ปรับสต็อกและประวัติ" })).toBeTruthy();
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    rerender(
+      <ProductsClient
+        categories={categories}
+        initialData={emptyData}
+        initialSearch="ไม่มีสินค้านี้"
+        initialActiveFilter="all"
+        conversionRules={[]}
+        stockConversions={[]}
+        allActiveProducts={[]}
+      />,
+    );
+    expect(screen.getByText("ไม่พบสินค้าที่ตรงกับตัวกรอง")).toBeTruthy();
+  });
+
+  it("uses viewport-fit flex layout with independent table scroll container and sticky header", () => {
+    const { container } = render(
+      <ProductsClient
+        categories={categories}
+        initialData={SAMPLE_LIST}
+        initialSearch=""
+        initialActiveFilter="all"
+        conversionRules={[]}
+        stockConversions={[]}
+        allActiveProducts={SAMPLE_PRODUCTS.filter((p) => p.active)}
+      />,
+    );
+
+    const root = container.firstElementChild as HTMLElement;
+    expect(root.className).toContain("flex-col");
+    expect(root.className).toContain("md:h-[calc(100dvh-4rem)]");
+    expect(root.className).toContain("md:overflow-hidden");
+    expect(root.className).toContain("lg:h-full");
+    expect(root.className).toContain("lg:overflow-hidden");
+
+    const scrollRegion = screen.getByRole("region", { name: "ตารางรายการสินค้า" });
+    expect(scrollRegion.getAttribute("tabindex")).toBe("0");
+    expect(scrollRegion.className).toContain("flex-1");
+    expect(scrollRegion.className).toContain("min-h-0");
+    expect(scrollRegion.className).toContain("overflow-auto");
+
+    const table = scrollRegion.querySelector("table")!;
+    expect(table.className).toContain("border-separate");
+    expect(table.className).toContain("border-spacing-0");
+
+    const thead = table.querySelector("thead")!;
+    expect(thead.className).toContain("sticky");
+    expect(thead.className).toContain("top-0");
+
+    const headers = table.querySelectorAll("thead th");
+    expect(headers.length).toBe(8);
+    headers.forEach((th) => {
+      expect(th.className).toContain("border-b");
+      expect(th.className).toContain("bg-[#F5F1ED]");
+    });
+  });
 });

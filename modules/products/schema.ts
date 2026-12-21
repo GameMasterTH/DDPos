@@ -33,6 +33,29 @@ const lowStockThresholdSchema = z
   .max(1_000_000, "Low stock threshold exceeds supported limit")
   .default(5);
 
+const imageUrlSchema = z
+  .string()
+  .trim()
+  .max(500, "Image URL must be at most 500 characters")
+  .nullable()
+  .optional()
+  .transform((val) => {
+    if (val === undefined) return undefined;
+    return val === null || val === "" ? null : val;
+  })
+  .refine(
+    (val) => {
+      if (val === undefined || val === null) return true;
+      return (
+        val.startsWith("/api/products/image/") ||
+        val.startsWith("/") ||
+        val.startsWith("https://") ||
+        val.startsWith("http://")
+      );
+    },
+    { message: "Image URL must be a valid http(s) URL or uploaded image path." },
+  );
+
 export const createProductSchema = z.object({
   sku: z
     .string()
@@ -59,6 +82,7 @@ export const createProductSchema = z.object({
   unitName: unitNameSchema,
   variantGroup: variantGroupSchema,
   lowStockThreshold: lowStockThresholdSchema,
+  imageUrl: imageUrlSchema,
 });
 
 export const updateProductSchema = z.object({
@@ -82,6 +106,7 @@ export const updateProductSchema = z.object({
   unitName: unitNameSchema,
   variantGroup: variantGroupSchema,
   lowStockThreshold: lowStockThresholdSchema,
+  imageUrl: imageUrlSchema,
 });
 
 export const setProductActiveSchema = z.object({

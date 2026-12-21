@@ -4,7 +4,7 @@ import type { saveCategoryAction } from "@/modules/categories/actions";
 import type { CategoryDTO } from "@/modules/categories/service";
 
 export const CATEGORY_COLORS = [
-  ["", "ไม่มี", "bg-gray-50 text-gray-600"],
+  ["", "ไม่มี", "bg-canvas text-muted"],
   ["red", "สีแดง", "bg-red-100 text-red-800"],
   ["orange", "สีส้ม", "bg-orange-100 text-orange-800"],
   ["amber", "สีเหลืองอำพัน", "bg-amber-100 text-amber-800"],
@@ -25,7 +25,7 @@ export const CATEGORY_COLORS = [
 ] as const;
 
 const FIELD_CLASS =
-  "w-full rounded-[10px] border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20";
+  "w-full rounded-[10px] border border-border-warm bg-white px-3 py-2 text-sm text-ink focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20";
 
 type CategoryInput = Parameters<typeof saveCategoryAction>[0];
 
@@ -116,7 +116,7 @@ export default function CategoryDialog({
       onClick={(event) => {
         if (event.target === event.currentTarget) close();
       }}
-      className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-2xl border border-gray-200 bg-white text-gray-900 shadow-xl backdrop:bg-ink/45 backdrop:backdrop-blur-[1px]">
+      className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-2xl border border-border-warm bg-white text-ink shadow-xl backdrop:bg-ink/45 backdrop:backdrop-blur-[1px]">
       <div className="p-5 sm:p-6">
         <div className="mb-4 flex items-center justify-between gap-3">
           <h2 id="category-modal-title" className="text-lg font-bold">
@@ -127,13 +127,13 @@ export default function CategoryDialog({
             aria-label="ปิดหน้าต่าง"
             disabled={pending}
             onClick={close}
-            className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-gray-600 hover:bg-gray-50 hover:text-gray-900 disabled:opacity-50">
+            className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-muted hover:bg-canvas hover:text-ink disabled:opacity-50">
             <X size={18} aria-hidden="true" />
           </button>
         </div>
 
         {error && (
-          <p role="alert" className="mb-4 rounded-lg border border-red-700/25 bg-red-50 px-3 py-2 text-sm text-red-700">
+          <p role="alert" className="mb-4 rounded-lg border border-danger/25 bg-danger-bg px-3 py-2 text-sm text-danger">
             {error}
           </p>
         )}
@@ -142,7 +142,7 @@ export default function CategoryDialog({
           <fieldset disabled={pending} className="min-w-0 space-y-4 disabled:opacity-65">
             <div>
               <label htmlFor="category-name" className="mb-1 block text-sm font-medium">
-                ชื่อ <span aria-hidden="true" className="text-red-700">*</span>
+                ชื่อ <span aria-hidden="true" className="text-danger">*</span>
               </label>
               <input
                 ref={nameRef}
@@ -196,7 +196,7 @@ export default function CategoryDialog({
                       onChange={() => setColor(value)}
                       className="peer sr-only"
                     />
-                    <span className={`inline-flex min-h-8 items-center rounded-[10px] border-2 border-transparent px-2.5 text-xs font-medium peer-checked:border-blue-600 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-blue-600 ${tone}`}>
+                    <span className={`inline-flex min-h-8 items-center rounded-[10px] border-2 border-transparent px-2.5 text-xs font-medium peer-checked:border-primary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary ${tone}`}>
                       {label}
                     </span>
                   </label>
@@ -205,13 +205,13 @@ export default function CategoryDialog({
             </fieldset>
 
             <label className="flex w-fit cursor-pointer items-center gap-2 text-sm font-medium">
-              <input name="active" type="checkbox" defaultChecked={category?.active ?? true} className="size-4 accent-blue-600" />
+              <input name="active" type="checkbox" defaultChecked={category?.active ?? true} className="size-4 accent-primary" />
               ใช้งานอยู่
             </label>
 
             <button
               type="submit"
-              className="inline-flex min-h-9 w-full cursor-pointer items-center justify-center rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed">
+              className="inline-flex min-h-9 w-full cursor-pointer items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-primary-hover disabled:cursor-not-allowed">
               {pending ? "กำลังบันทึก..." : category ? "บันทึก" : "สร้าง"}
             </button>
           </fieldset>

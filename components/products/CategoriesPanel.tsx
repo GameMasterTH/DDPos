@@ -13,7 +13,7 @@ interface Props {
   onFeedback: (value: { type: "success" | "error"; text: string } | null) => void;
 }
 
-const iconButton = "inline-flex size-10 cursor-pointer items-center justify-center rounded-lg text-gray-600 hover:bg-gray-50 hover:text-blue-600 disabled:opacity-50";
+const iconButton = "inline-flex size-10 cursor-pointer items-center justify-center rounded-lg text-muted hover:bg-canvas hover:text-primary disabled:opacity-50";
 
 export default function CategoriesPanel({
   categories, categoryForm, onOpenEdit, onCloseForm, onFeedback,
@@ -61,32 +61,32 @@ export default function CategoriesPanel({
       className="flex min-h-0 flex-1 flex-col gap-4">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <div className="relative w-full sm:max-w-[380px]">
-          <Search size={16} aria-hidden className="pointer-events-none absolute top-3 left-3 text-gray-600" />
+          <Search size={16} aria-hidden className="pointer-events-none absolute top-3 left-3 text-muted" />
           <input type="text" aria-label="ค้นหาหมวดหมู่" placeholder="ค้นหา"
-            className="h-10 w-full rounded-[10px] border border-gray-200 bg-white pr-9 pl-9 text-sm focus:outline-blue-600"
+            className="h-10 w-full rounded-[10px] border border-border-warm bg-white pr-9 pl-9 text-sm focus:outline-primary"
             value={search} onChange={event => setSearch(event.target.value)} />
           {search && (
             <button type="button" aria-label="ล้างคำค้นหา" onClick={() => setSearch("")}
-              className="absolute right-2 top-2 inline-flex size-6 cursor-pointer items-center justify-center rounded-md text-gray-600 hover:bg-gray-50">
+              className="absolute right-2 top-2 inline-flex size-6 cursor-pointer items-center justify-center rounded-md text-muted hover:bg-canvas">
               <X size={14} aria-hidden />
             </button>
           )}
         </div>
         <button type="button" aria-pressed={showInactive} onClick={() => setShowInactive(!showInactive)}
-          className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-[10px] border border-gray-200 bg-white px-3.5 text-sm font-medium hover:bg-gray-50 aria-pressed:border-blue-600 aria-pressed:text-blue-600">
+          className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-[10px] border border-border-warm bg-white px-3.5 text-sm font-medium hover:bg-canvas aria-pressed:border-primary aria-pressed:text-primary">
           <Archive size={16} aria-hidden />
           {showInactive ? "ซ่อนรายการที่ปิดใช้งาน" : "แสดงรายการที่ปิดใช้งาน"}
         </button>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border-warm bg-white">
         <div role="region" aria-label="ตารางหมวดหมู่" tabIndex={0}
           className="scrollbar-subtle min-h-0 flex-1 overflow-auto">
           <table className="w-full min-w-[690px] table-fixed border-separate border-spacing-0 text-left text-sm">
-            <thead className="sticky top-0 z-10 bg-[#F5F1ED] text-gray-600">
+            <thead className="sticky top-0 z-10 bg-[#F5F1ED] text-muted">
               <tr>
                 {["ชื่อหมวดหมู่", "หมวดหมู่หลัก", "สี", "สถานะ", "การดำเนินการ"].map(label => (
-                  <th key={label} scope="col" className="border-b border-gray-200 px-4 py-3 text-[13px] font-medium first:w-[28%] last:text-right">{label}</th>
+                  <th key={label} scope="col" className="border-b border-border-warm px-4 py-3 text-[13px] font-medium first:w-[28%] last:text-right">{label}</th>
                 ))}
               </tr>
             </thead>
@@ -96,9 +96,9 @@ export default function CategoriesPanel({
                 const ToggleIcon = item.active ? Archive : ArchiveRestore;
                 const toggleLabel = item.active ? "ปิดใช้งาน" : "เปิดใช้งาน";
                 return (
-                  <tr key={item.id} className="hover:bg-gray-50/60 [&>td]:border-b [&>td]:border-[#EFEAE5] [&>td]:px-4 [&>td]:py-2.5">
+                  <tr key={item.id} className="hover:bg-canvas/60 [&>td]:border-b [&>td]:border-[#EFEAE5] [&>td]:px-4 [&>td]:py-2.5">
                     <td className="font-semibold wrap-anywhere">{item.name}</td>
-                    <td className="wrap-anywhere text-gray-600">{item.parentId ? names.get(item.parentId) : "—"}</td>
+                    <td className="wrap-anywhere text-muted">{item.parentId ? names.get(item.parentId) : "—"}</td>
                     <td>{color ? <span className={`inline-block rounded-lg px-2 py-1 text-xs font-medium ${color[2]}`}>{color[1]}</span> : "—"}</td>
                     <td><StatusPill active={item.active} /></td>
                     <td className="text-right whitespace-nowrap">
@@ -117,9 +117,9 @@ export default function CategoriesPanel({
               })}
             </tbody>
           </table>
-          {!rows.length && <p className="p-8 text-center text-sm text-gray-600" role="status">{query ? "ไม่พบหมวดหมู่ที่ตรงกับคำค้นหา" : "ไม่พบหมวดหมู่"}</p>}
+          {!rows.length && <p className="p-8 text-center text-sm text-muted" role="status">{query ? "ไม่พบหมวดหมู่ที่ตรงกับคำค้นหา" : "ไม่พบหมวดหมู่"}</p>}
         </div>
-        <footer className="shrink-0 border-t border-gray-200 bg-[#FAF8F6] px-4 py-3 text-xs text-gray-600">
+        <footer className="shrink-0 border-t border-border-warm bg-[#FAF8F6] px-4 py-3 text-xs text-muted">
           แสดง {rows.length} จาก {categories.length} รายการ
         </footer>
       </div>

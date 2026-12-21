@@ -1,7 +1,28 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowLeftRight,
+  ChevronLeft,
+  ChevronRight,
+  Folder,
+  History,
+  ImagePlus,
+  ListFilter,
+  Package,
+  PackagePlus,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react";
+import type { CategoryDTO } from "@/modules/categories/service";
 import {
   DEFAULT_LOCALE,
   DEFAULT_TIMEZONE,
@@ -26,33 +47,109 @@ import {
   setProductActiveAction,
   updateProductAction,
 } from "@/modules/products/actions";
+import type { ActionResult } from "@/lib/server/errors";
 import type { ProductDTO, ProductListResult } from "@/modules/products/service";
-
 import CategoriesPanel from "./CategoriesPanel";
-import type { CategoryDTO } from "@/modules/categories/service";
+import ProductThumbnail from "./ProductThumbnail";
+import StatusPill from "./StatusPill";
 
 interface ProductsClientProps {
-  categories: CategoryDTO[];
   initialData: ProductListResult;
   initialSearch: string;
   initialActiveFilter: "all" | "active" | "inactive";
   conversionRules: ConversionRuleDTO[];
   stockConversions: StockConversionDTO[];
   allActiveProducts: ProductDTO[];
+  categories: CategoryDTO[];
+}
+
+type ActiveTab = "products" | "categories" | "conversions";
+
+const TABS: ReadonlyArray<{
+  id: ActiveTab;
+  label: string;
+  Icon: typeof Package;
+}> = [
+  { id: "products", label: "สินค้า", Icon: Package },
+  { id: "categories", label: "หมวดหมู่", Icon: Folder },
+  { id: "conversions", label: "แปลงหน่วยสต็อก", Icon: ArrowLeftRight },
+];
+
+const ADD_LABELS: Record<ActiveTab, string> = {
+  products: "เพิ่มสินค้า",
+  categories: "เพิ่มหมวดหมู่",
+  conversions: "เพิ่มกฎการแปลงหน่วย",
+};
+
+const CONTROL_BASE =
+  "h-10 rounded-[10px] border border-[#E5DFD9] bg-white text-sm text-[#30241F] transition-colors hover:border-[#CFC5BC] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#793E25]";
+
+const INPUT_BASE =
+  "w-full rounded-[10px] border border-[#E5DFD9] bg-white px-3 py-2 text-sm text-[#30241F] placeholder:text-[#71665F] transition-colors hover:border-[#CFC5BC] focus:border-[#793E25] focus:outline-none focus:ring-2 focus:ring-[#793E25]/20 disabled:bg-[#F8F6F3] disabled:opacity-60";
+
+const ICON_ACTION_BASE =
+  "inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-[8px] text-[#5F554F] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#793E25] disabled:cursor-not-allowed disabled:opacity-45";
+
+function StockBadge({
+  stockQty,
+  lowStockThreshold,
+  unitName,
+}: {
+  stockQty: number;
+  lowStockThreshold: number;
+  unitName: string;
+}) {
+  const isOut = stockQty <= 0;
+  const isLow = !isOut && stockQty <= lowStockThreshold;
+
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 font-medium tabular-nums ${
+        isOut
+          ? "text-[#A32F35]"
+          : isLow
+            ? "text-[#99500F]"
+            : "text-[#30241F]"
+      }`}>
+      <span>
+        {stockQty.toLocaleString(DEFAULT_LOCALE)} {unitName}
+      </span>
+      {isOut && (
+        <span className="rounded-full bg-[#FBE8E8] px-2 py-0.5 text-[11px] font-semibold text-[#A32F35]">
+          หมด
+        </span>
+      )}
+      {isLow && (
+        <span className="rounded-full bg-[#FFF1DF] px-2 py-0.5 text-[11px] font-semibold text-[#99500F]">
+          ใกล้หมด
+        </span>
+      )}
+    </span>
+  );
 }
 
 export default function ProductsClient({
   initialData,
-  categories,
   initialSearch,
   initialActiveFilter,
   conversionRules,
   stockConversions,
   allActiveProducts,
+  categories,
 }: ProductsClientProps) {
   const router = useRouter();
+  const [activeTab, setActiveTab] = useState<ActiveTab>("products");
+  const tabRefs = useRef<Record<ActiveTab, HTMLButtonElement | null>>({
+    products: null,
+    categories: null,
+    conversions: null,
+  });
+  const conversionSourceRef = useRef<HTMLSelectElement | null>(null);
+  const [categoryForm, setCategoryForm] = useState<"create" | CategoryDTO | null>(null);
+
   const [search, setSearch] = useState(initialSearch);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
   const [activeFilter, setActiveFilter] = useState<"all" | "active" | "inactive">(
     initialActiveFilter,
   );
@@ -71,26 +168,31 @@ export default function ProductsClient({
       clearTimeout(searchTimer.current);
     };
   }, []);
+
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     text: string;
   } | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
   // Add / Edit Product modal state
   const [formMode, setFormMode] = useState<"closed" | "create" | "edit">("closed");
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingProduct, setEditingProduct] = useState<ProductDTO | null>(null);
   const [sku, setSku] = useState("");
   const [name, setName] = useState("");
   const [categoryId, setCategoryId] = useState("");
-  const [tab, setTab] = useState("products");
-  const [categoryForm, setCategoryForm] = useState<"create" | CategoryDTO | null>(null);
-  const categoryOptions = categories.filter(item => item.active || item.id === (formMode === "edit" ? initialData.items.find(item => item.id === editingId)?.categoryId : undefined));
   const [priceBaht, setPriceBaht] = useState("");
   const [openingStock, setOpeningStock] = useState("0");
   const [unitName, setUnitName] = useState("pcs");
   const [variantGroup, setVariantGroup] = useState("");
   const [lowStockThreshold, setLowStockThreshold] = useState("5");
+  const [imageUrl, setImageUrl] = useState("");
+  const [selectedImage, setSelectedImage] = useState<{ file: File; preview: string } | null>(null);
+  const [imageUploadError, setImageUploadError] = useState<string | null>(null);
+  useEffect(() => () => {
+    if (selectedImage) URL.revokeObjectURL(selectedImage.preview);
+  }, [selectedImage]);
 
   // Stock adjustment & movement history modal state
   const [stockTarget, setStockTarget] = useState<ProductDTO | null>(null);
@@ -98,6 +200,10 @@ export default function ProductsClient({
   const [reasonInput, setReasonInput] = useState("");
   const [movements, setMovements] = useState<InventoryMovementDTO[]>([]);
   const [loadingMovements, setLoadingMovements] = useState(false);
+  const [stockModalFeedback, setStockModalFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
 
   // Stock conversion rule & execution state
   const [convSourceProductId, setConvSourceProductId] = useState("");
@@ -107,6 +213,26 @@ export default function ProductsClient({
   const [execSourceQty, setExecSourceQty] = useState("1");
   const [execReason, setExecReason] = useState("");
   const conversionRequestIdRef = useRef<string | null>(null);
+
+  // Close active modal on Escape
+  useEffect(() => {
+    if (formMode === "closed" && !stockTarget) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        if (formMode !== "closed" && !isPending) {
+          setSelectedImage(null);
+          setFormMode("closed");
+          setModalError(null);
+        } else if (stockTarget) {
+          setStockTarget(null);
+          setStockModalFeedback(null);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [formMode, isPending, stockTarget]);
 
   const productsById = useMemo(() => {
     const map = new Map<string, ProductDTO>();
@@ -124,10 +250,17 @@ export default function ProductsClient({
     [conversionRules],
   );
 
+  const productCategoryOptions = categories.filter(
+    (item) => item.active || item.id === editingProduct?.categoryId,
+  );
+
+  const hasActiveFilters =
+    initialSearch.trim().length > 0 || initialActiveFilter !== "all";
+
   const formatProductLabel = (productId: string) => {
     const p = productsById.get(productId);
     if (!p) return productId;
-    return `${p.sku} — ${p.name} (${p.unitName})`;
+    return `${p.sku} · ${p.name} (${p.unitName})`;
   };
 
   const resetConversionRequestId = () => {
@@ -145,12 +278,36 @@ export default function ProductsClient({
     if (nextFilter !== "all") params.set("status", nextFilter);
     if (nextPage > 1) params.set("page", String(nextPage));
     const qs = params.toString();
-    router.push(qs ? `/products?${qs}` : "/products");
+    startTransition(() => {
+      router.push(qs ? `/products?${qs}` : "/products");
+    });
+  };
+
+  const handleTabKeyDown = (
+    event: React.KeyboardEvent<HTMLButtonElement>,
+    currentIndex: number,
+  ) => {
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowRight") {
+      nextIndex = (currentIndex + 1) % TABS.length;
+    } else if (event.key === "ArrowLeft") {
+      nextIndex = (currentIndex - 1 + TABS.length) % TABS.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = TABS.length - 1;
+    }
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const nextTab = TABS[nextIndex];
+    setActiveTab(nextTab.id);
+    tabRefs.current[nextTab.id]?.focus();
   };
 
   const openCreateModal = () => {
     setFeedback(null);
-    setEditingId(null);
+    setModalError(null);
+    setEditingProduct(null);
     setSku("");
     setName("");
     setCategoryId("");
@@ -159,12 +316,16 @@ export default function ProductsClient({
     setUnitName("pcs");
     setVariantGroup("");
     setLowStockThreshold("5");
+    setSelectedImage(null);
+    setImageUrl("");
+    setImageUploadError(null);
     setFormMode("create");
   };
 
   const openEditModal = (product: ProductDTO) => {
     setFeedback(null);
-    setEditingId(product.id);
+    setModalError(null);
+    setEditingProduct(product);
     setSku(product.sku);
     setName(product.name);
     setCategoryId(product.categoryId);
@@ -172,11 +333,47 @@ export default function ProductsClient({
     setUnitName(product.unitName);
     setVariantGroup(product.variantGroup ?? "");
     setLowStockThreshold(String(product.lowStockThreshold));
+    setSelectedImage(null);
+    setImageUrl(product.imageUrl ?? "");
+    setImageUploadError(null);
     setFormMode("edit");
   };
 
+  const handleImageFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.type) ||
+        file.size < 1 || file.size > 2 * 1024 * 1024) {
+      setImageUploadError("กรุณาเลือกรูป JPG, PNG, WebP หรือ GIF ขนาดไม่เกิน 2 MB");
+      return;
+    }
+    setImageUploadError(null);
+    setSelectedImage({ file, preview: URL.createObjectURL(file) });
+  };
+
+  async function saveProductWithImage(
+    mode: "create" | "edit",
+    input: Parameters<typeof createProductAction>[0] | Parameters<typeof updateProductAction>[0],
+    file: File,
+  ): Promise<ActionResult<ProductDTO>> {
+    const body = new FormData();
+    body.append("mode", mode);
+    body.append("product", JSON.stringify({ ...input, imageUrl: null }));
+    body.append("file", file);
+    try {
+      const response = await fetch("/api/products/upload", { method: "POST", body });
+      const result = await response.json() as ActionResult<ProductDTO>;
+      if (result && typeof result.ok === "boolean") return result;
+    } catch {
+      // Keep the selected file available for retry.
+    }
+    return { ok: false, code: "INTERNAL_ERROR", message: "บันทึกสินค้าและรูปภาพไม่สำเร็จ กรุณาลองใหม่" };
+  }
+
   const openStockModal = (product: ProductDTO) => {
     setFeedback(null);
+    setStockModalFeedback(null);
     setStockTarget(product);
     setDeltaInput("");
     setReasonInput("");
@@ -188,6 +385,8 @@ export default function ProductsClient({
       setLoadingMovements(false);
       if (res.ok) {
         setMovements(res.data);
+      } else {
+        setStockModalFeedback({ type: "error", text: res.message });
       }
     });
   };
@@ -195,40 +394,38 @@ export default function ProductsClient({
   const handleSubmitProduct = (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
+    setModalError(null);
+
+    if (!productCategoryOptions.some((item) => item.id === categoryId)) {
+      setModalError("กรุณาเลือกหมวดหมู่สินค้า");
+      return;
+    }
 
     const priceMinor = parseBahtToMinor(priceBaht);
     if (priceMinor === null) {
-      setFeedback({
-        type: "error",
-        text: "Please enter a valid THB price (e.g. 165 or 165.50).",
-      });
+      setModalError("กรุณากรอกราคาเป็นบาทให้ถูกต้อง (เช่น 165 หรือ 165.50)");
       return;
     }
 
     const parsedThreshold = Number.parseInt(lowStockThreshold, 10);
     if (!Number.isInteger(parsedThreshold) || parsedThreshold < 0) {
-      setFeedback({
-        type: "error",
-        text: "Low stock threshold must be a non-negative whole number.",
-      });
+      setModalError("จุดแจ้งเตือนสต็อกต่ำต้องเป็นจำนวนเต็มที่มากกว่าหรือเท่ากับ 0");
       return;
     }
 
     const normalizedUnitName = unitName.trim() || "pcs";
     const normalizedVariantGroup = variantGroup.trim() || null;
+    const normalizedImageUrl = imageUrl.trim() || null;
 
     startTransition(async () => {
       if (formMode === "create") {
         const parsedStock = Number.parseInt(openingStock, 10);
         if (!Number.isInteger(parsedStock) || parsedStock < 0) {
-          setFeedback({
-            type: "error",
-            text: "Opening stock must be a non-negative whole number.",
-          });
+          setModalError("สต็อกเริ่มต้นต้องเป็นจำนวนเต็มที่มากกว่าหรือเท่ากับ 0");
           return;
         }
 
-        const res = await createProductAction({
+        const payload = {
           sku,
           name,
           categoryId,
@@ -237,22 +434,27 @@ export default function ProductsClient({
           unitName: normalizedUnitName,
           variantGroup: normalizedVariantGroup,
           lowStockThreshold: parsedThreshold,
-        });
+          imageUrl: normalizedImageUrl,
+        };
+        const res = selectedImage
+          ? await saveProductWithImage("create", payload, selectedImage.file)
+          : await createProductAction(payload);
 
         if (!res.ok) {
-          setFeedback({ type: "error", text: res.message });
+          setModalError(res.message);
           return;
         }
 
+        setSelectedImage(null);
         setFormMode("closed");
         setFeedback({
           type: "success",
-          text: `Created product "${res.data.name}" (${res.data.sku}).`,
+          text: `เพิ่มสินค้า "${res.data.name}" (${res.data.sku}) เรียบร้อยแล้ว`,
         });
         router.refresh();
-      } else if (formMode === "edit" && editingId) {
-        const res = await updateProductAction({
-          id: editingId,
+      } else if (formMode === "edit" && editingProduct) {
+        const payload = {
+          id: editingProduct.id,
           sku,
           name,
           categoryId,
@@ -260,17 +462,22 @@ export default function ProductsClient({
           unitName: normalizedUnitName,
           variantGroup: normalizedVariantGroup,
           lowStockThreshold: parsedThreshold,
-        });
+          imageUrl: normalizedImageUrl,
+        };
+        const res = selectedImage
+          ? await saveProductWithImage("edit", payload, selectedImage.file)
+          : await updateProductAction(payload);
 
         if (!res.ok) {
-          setFeedback({ type: "error", text: res.message });
+          setModalError(res.message);
           return;
         }
 
+        setSelectedImage(null);
         setFormMode("closed");
         setFeedback({
           type: "success",
-          text: `Updated product "${res.data.name}" (${res.data.sku}).`,
+          text: `อัปเดตสินค้า "${res.data.name}" (${res.data.sku}) เรียบร้อยแล้ว`,
         });
         router.refresh();
       }
@@ -290,7 +497,7 @@ export default function ProductsClient({
       }
       setFeedback({
         type: "success",
-        text: `${res.data.name} is now ${res.data.active ? "active" : "inactive"}.`,
+        text: `${res.data.name} เปลี่ยนสถานะเป็น "${res.data.active ? "ใช้งานอยู่" : "ปิดใช้งาน"}" แล้ว`,
       });
       router.refresh();
     });
@@ -300,12 +507,13 @@ export default function ProductsClient({
     e.preventDefault();
     if (!stockTarget) return;
     setFeedback(null);
+    setStockModalFeedback(null);
 
     const delta = Number.parseInt(deltaInput, 10);
     if (!Number.isInteger(delta) || delta === 0) {
-      setFeedback({
+      setStockModalFeedback({
         type: "error",
-        text: "Stock adjustment must be a non-zero whole number (e.g. 10 or -2).",
+        text: "จำนวนที่ปรับต้องเป็นจำนวนเต็มที่ไม่ใช่ 0 (เช่น 10 หรือ -2)",
       });
       return;
     }
@@ -318,7 +526,7 @@ export default function ProductsClient({
       });
 
       if (!res.ok) {
-        setFeedback({ type: "error", text: res.message });
+        setStockModalFeedback({ type: "error", text: res.message });
         return;
       }
 
@@ -328,10 +536,9 @@ export default function ProductsClient({
       setMovements((prev) => [res.data.movement, ...prev]);
       setDeltaInput("");
       setReasonInput("");
-      setFeedback({
-        type: "success",
-        text: `Adjusted stock for "${stockTarget.name}" (${delta > 0 ? `+${delta}` : delta}). New stock: ${res.data.stockQty}.`,
-      });
+      const message = `ปรับสต็อก "${stockTarget.name}" (${delta > 0 ? `+${delta}` : delta}) แล้ว คงเหลือใหม่: ${res.data.stockQty} ${stockTarget.unitName}`;
+      setStockModalFeedback({ type: "success", text: message });
+      setFeedback({ type: "success", text: message });
       router.refresh();
     });
   };
@@ -343,7 +550,7 @@ export default function ProductsClient({
     if (!convSourceProductId || !convTargetProductId) {
       setFeedback({
         type: "error",
-        text: "Please select both a source product and a target product.",
+        text: "กรุณาเลือกทั้งสินค้าต้นทางและสินค้าปลายทาง",
       });
       return;
     }
@@ -351,7 +558,7 @@ export default function ProductsClient({
     if (convSourceProductId === convTargetProductId) {
       setFeedback({
         type: "error",
-        text: "Source and target products must be different.",
+        text: "สินค้าต้นทางและสินค้าปลายทางต้องไม่เป็นรายการเดียวกัน",
       });
       return;
     }
@@ -360,7 +567,7 @@ export default function ProductsClient({
     if (!Number.isInteger(outputQtyPerSource) || outputQtyPerSource < 1) {
       setFeedback({
         type: "error",
-        text: "Output qty per 1 source must be a positive whole number.",
+        text: "จำนวนที่ได้ต่อ 1 หน่วยต้นทางต้องเป็นจำนวนเต็มบวก",
       });
       return;
     }
@@ -382,7 +589,7 @@ export default function ProductsClient({
       setConvOutputQty("1");
       setFeedback({
         type: "success",
-        text: "Created stock conversion rule.",
+        text: "สร้างกฎการแปลงหน่วยสต็อกเรียบร้อยแล้ว",
       });
       router.refresh();
     });
@@ -403,7 +610,7 @@ export default function ProductsClient({
 
       setFeedback({
         type: "success",
-        text: `Conversion rule is now ${res.data.active ? "active" : "inactive"}.`,
+        text: `กฎการแปลงหน่วยเปลี่ยนสถานะเป็น "${res.data.active ? "ใช้งานอยู่" : "ปิดใช้งาน"}" แล้ว`,
       });
       router.refresh();
     });
@@ -416,7 +623,7 @@ export default function ProductsClient({
     if (!execRuleId) {
       setFeedback({
         type: "error",
-        text: "Please select an active conversion rule.",
+        text: "กรุณาเลือกกฎการแปลงหน่วยที่ใช้งานอยู่",
       });
       return;
     }
@@ -425,7 +632,7 @@ export default function ProductsClient({
     if (!Number.isInteger(sourceQty) || sourceQty < 1) {
       setFeedback({
         type: "error",
-        text: "Source qty must be a positive whole number.",
+        text: "จำนวนต้นทางต้องเป็นจำนวนเต็มบวก",
       });
       return;
     }
@@ -434,7 +641,7 @@ export default function ProductsClient({
     if (reason.length < 2) {
       setFeedback({
         type: "error",
-        text: "Please enter a reason for the conversion.",
+        text: "กรุณาระบุเหตุผลในการแปลงหน่วยสต็อก",
       });
       return;
     }
@@ -462,7 +669,7 @@ export default function ProductsClient({
       setExecReason("");
       setFeedback({
         type: "success",
-        text: `Converted ${res.data.sourceQty} source unit(s) into ${res.data.targetQty} target unit(s).`,
+        text: `แปลงสต็อก ${res.data.sourceQty} หน่วยต้นทาง เป็น ${res.data.targetQty} หน่วยปลายทางเรียบร้อยแล้ว`,
       });
       router.refresh();
     });
@@ -473,589 +680,1080 @@ export default function ProductsClient({
       timeZone: DEFAULT_TIMEZONE,
     });
 
+  const handleResetFilters = () => {
+    setSearch("");
+    setActiveFilter("all");
+    navigateWithQuery("", "all", 1);
+  };
+
+  const handleToggleInactiveView = () => {
+    const nextFilter = activeFilter === "inactive" ? "all" : "inactive";
+    setActiveFilter(nextFilter);
+    navigateWithQuery(search, nextFilter, 1);
+  };
+
+  const handleAdd = () => {
+    if (activeTab === "products") {
+      openCreateModal();
+    } else if (activeTab === "categories") {
+      setFeedback(null);
+      setCategoryForm("create");
+    } else {
+      conversionSourceRef.current?.focus();
+    }
+  };
+
   return (
-    <div className="p-8">
-      {/* Header */}
-      <div className="flex items-center justify-between mb-8">
-        <div>
-          <h1 className="text-5xl font-bold">Products</h1>
-          <p className="text-gray-500 mt-2">Manage your bakery products</p>
-        </div>
+    <div className={`mx-auto flex w-full max-w-[1600px] flex-col px-4 py-5 sm:px-6 md:h-[calc(100dvh-4rem)] md:overflow-hidden lg:h-full lg:overflow-hidden lg:px-8 ${
+      activeTab === "categories" ? "max-md:h-[calc(100dvh-4rem)] max-md:overflow-hidden" : ""
+    }`}>
+      {/* 1. Page Header */}
+      <header className="mb-4 flex shrink-0 flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold tracking-tight text-[#30241F] sm:text-[28px]">
+          สินค้า
+        </h1>
 
         <button
           type="button"
-          onClick={() => tab === "products" ? openCreateModal() : tab === "categories" ? setCategoryForm("create") : document.getElementById("conversion-form")?.focus()}
-          className="bg-blue-600 text-white px-6 py-3 rounded-xl shadow-md hover:bg-blue-700 transition-colors cursor-pointer">
-          {tab === "products" ? "+ เพิ่มสินค้า" : tab === "categories" ? "+ เพิ่มหมวดหมู่" : "+ สร้างกฎการแปลงหน่วย"}
+          onClick={handleAdd}
+          className="inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-[10px] bg-[#793E25] px-4 py-2 text-sm font-semibold text-white shadow-[0_1px_2px_rgba(48,36,31,0.12)] transition-colors hover:bg-[#65321E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#793E25]">
+          <Plus size={18} strokeWidth={2.2} aria-hidden="true" />
+          <span>{ADD_LABELS[activeTab]}</span>
         </button>
+      </header>
+
+      {/* 2. Tab Navigation (only real supported features) */}
+      <div className="mb-4 flex shrink-0 flex-wrap items-center justify-between gap-3">
+        <div
+          role="tablist"
+          aria-label="หมวดการจัดการสินค้า"
+          className="scrollbar-subtle inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-[12px] border border-[#E5DFD9] bg-[#F1ECE7] p-1">
+          {TABS.map(({ id, label, Icon }, index) => {
+            const isSelected = activeTab === id;
+            return (
+              <button
+                key={id}
+                ref={(el) => {
+                  tabRefs.current[id] = el;
+                }}
+                type="button"
+                role="tab"
+                id={`products-tab-${id}`}
+                aria-selected={isSelected}
+                aria-controls={isSelected ? `products-panel-${id}` : undefined}
+                tabIndex={isSelected ? 0 : -1}
+                onClick={() => setActiveTab(id)}
+                onKeyDown={(e) => handleTabKeyDown(e, index)}
+                className={`relative inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-2 rounded-[9px] border px-3.5 py-1.5 text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#793E25] ${
+                  isSelected
+                    ? "border-[#E5DFD9] bg-white text-[#30241F] shadow-[0_1px_2px_rgba(48,36,31,0.06)] after:absolute after:inset-x-3 after:bottom-0 after:border-b-2 after:border-[#793E25]"
+                    : "border-transparent bg-transparent text-[#5F554F] hover:bg-white/60 hover:text-[#30241F]"
+                }`}>
+                <Icon
+                  size={16}
+                  strokeWidth={1.9}
+                  aria-hidden="true"
+                  className={isSelected ? "text-[#793E25]" : "text-[#71665F]"}
+                />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Quiet real-data summary matching the clean hierarchy */}
+        {activeTab === "products" && (
+          <p className="hidden text-xs text-[#5F554F] tabular-nums xl:block">
+            ทั้งหมด {initialData.stats.totalProducts} รายการ · ใช้งานอยู่{" "}
+            {initialData.stats.activeProducts} · สต็อกรวม{" "}
+            {initialData.stats.totalStock.toLocaleString(DEFAULT_LOCALE)} ·{" "}
+            {initialData.stats.categoriesCount} หมวดหมู่
+          </p>
+        )}
       </div>
 
+      {/* Feedback Banner */}
       {feedback && (
         <div
-          role="status"
-          className={`mb-6 rounded-lg px-4 py-3 text-sm border ${
+          role={feedback.type === "error" ? "alert" : "status"}
+          className={`mb-4 flex shrink-0 items-start justify-between gap-3 rounded-[10px] border px-4 py-3 text-sm ${
             feedback.type === "success"
-              ? "bg-green-50 border-green-200 text-green-800"
-              : "bg-red-50 border-red-200 text-red-700"
+              ? "border-[#28632D]/25 bg-[#E1EDDE] text-[#1F4F23]"
+              : "border-[#A32F35]/25 bg-[#FBE8E8] text-[#8A262B]"
           }`}>
-          {feedback.text}
+          <span>{feedback.text}</span>
+          <button
+            type="button"
+            aria-label="ปิดการแจ้งเตือน"
+            onClick={() => setFeedback(null)}
+            className="shrink-0 cursor-pointer rounded p-0.5 opacity-75 transition-opacity hover:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current">
+            <X size={16} aria-hidden="true" />
+          </button>
         </div>
       )}
 
-      <div role="tablist" aria-label="จัดการสินค้า" className="mb-4 flex gap-2">
-        {[["products","สินค้า"],["categories","หมวดหมู่"],["conversions","แปลงหน่วยสต็อก"]].map(([id,label]) => (
-          <button key={id} id={`products-tab-${id}`} type="button" role="tab" aria-selected={tab === id}
-            className="rounded-lg bg-white px-4 py-2 aria-selected:bg-blue-600 aria-selected:text-white"
-            onClick={() => { setTab(id); setFeedback(null); }}>{label}</button>
-        ))}
-      </div>
-      {tab === "categories" && <div className="flex h-[calc(100dvh-13rem)] min-h-0 flex-col">
-        <CategoriesPanel categories={categories} categoryForm={categoryForm} onOpenEdit={setCategoryForm}
-          onCloseForm={() => setCategoryForm(null)} onFeedback={setFeedback} />
-      </div>}
-      <div hidden={tab !== "products"}>
-      {/* Statistics */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
-        <div className="bg-white rounded-xl shadow p-6 hover:shadow-lg transition-shadow">
-          <p className="text-gray-500">Total Products</p>
-          <h2 className="text-4xl font-bold mt-2">
-            {initialData.stats.totalProducts}
-          </h2>
-          <p className="text-xs text-gray-400 mt-1">
-            {initialData.stats.activeProducts} active
-          </p>
-        </div>
+      {/* TAB 1: Products Table */}
+      {activeTab === "products" && (
+        <div
+          role="tabpanel"
+          id="products-panel-products"
+          aria-labelledby="products-tab-products"
+          className="flex min-h-0 flex-1 flex-col">
+          {/* 3. Action Toolbar */}
+          <div className="mb-4 flex shrink-0 flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                navigateWithQuery(search, activeFilter, 1);
+              }}
+              className="flex w-full items-center gap-2 lg:max-w-[380px]">
+              <div className="relative min-w-0 flex-1">
+                <Search
+                  size={16}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#71665F]"
+                />
+                <input
+                  type="text"
+                  maxLength={100}
+                  value={search}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setSearch(value);
+                    clearTimeout(searchTimer.current);
+                    if (!value.trim()) navigateWithQuery("", activeFilter, 1);
+                    else searchTimer.current = setTimeout(() => navigateWithQuery(value, activeFilter, 1), 300);
+                  }}
+                  placeholder="ค้นหา"
+                  aria-label="ค้นหาชื่อสินค้า SKU หรือหมวดหมู่"
+                  className={`${CONTROL_BASE} w-full pl-9 pr-9 placeholder:text-[#71665F] focus:border-[#793E25] focus:outline-none focus:ring-2 focus:ring-[#793E25]/20`}
+                />
+                {search && (
+                  <button
+                    type="button"
+                    aria-label="ล้างคำค้นหา"
+                    onClick={() => {
+                      setSearch("");
+                      navigateWithQuery("", activeFilter, 1);
+                    }}
+                    className="absolute right-2 top-1/2 inline-flex h-6 w-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-[#71665F] hover:bg-[#F1ECE7] hover:text-[#30241F]">
+                    <X size={14} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
 
-        <div className="bg-white rounded-xl shadow p-6 hover:shadow-lg transition-shadow">
-          <p className="text-gray-500">Total Stock</p>
-          <h2 className="text-4xl font-bold mt-2">
-            {initialData.stats.totalStock}
-          </h2>
-        </div>
+              <button
+                type="submit"
+                disabled={isPending}
+                className={`${CONTROL_BASE} inline-flex shrink-0 cursor-pointer items-center px-3.5 font-medium hover:bg-[#F8F6F3] disabled:opacity-60 sm:sr-only`}>
+                ค้นหา
+              </button>
+            </form>
 
-        <div className="bg-white rounded-xl shadow p-6 hover:shadow-lg transition-shadow">
-          <p className="text-gray-500">Categories</p>
-          <h2 className="text-4xl font-bold mt-2">
-            {initialData.stats.categoriesCount}
-          </h2>
-        </div>
-      </div>
+            <div
+              role="group"
+              aria-label="ตัวกรองและการดำเนินการ"
+              className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                aria-pressed={activeFilter === "inactive"}
+                onClick={handleToggleInactiveView}
+                className={`inline-flex h-10 cursor-pointer items-center gap-2 rounded-[10px] border px-3.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#793E25] ${
+                  activeFilter === "inactive"
+                    ? "border-[#793E25] bg-[#F0E0D4] text-[#30241F]"
+                    : "border-[#E5DFD9] bg-white text-[#30241F] hover:border-[#CFC5BC] hover:bg-[#F8F6F3]"
+                }`}>
+                <Archive
+                  size={15}
+                  aria-hidden="true"
+                  className={
+                    activeFilter === "inactive"
+                      ? "text-[#793E25]"
+                      : "text-[#5F554F]"
+                  }
+                />
+                <span className="whitespace-nowrap">
+                  แสดงรายการที่ปิดใช้งาน
+                </span>
+              </button>
 
-      {/* Search & Filter */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          navigateWithQuery(search, activeFilter, 1);
-        }}
-        className="bg-white rounded-xl shadow p-5 mb-8 flex flex-col md:flex-row gap-3">
-        <input
-          type="text"
-          maxLength={100}
-          placeholder="Search by product name, SKU, or category..."
-          value={search}
-          onChange={(e) => {
-            const value = e.target.value;
-            setSearch(value);
-            clearTimeout(searchTimer.current);
-            if (!value.trim()) navigateWithQuery("", activeFilter, 1);
-            else searchTimer.current = setTimeout(() => navigateWithQuery(value, activeFilter, 1), 300);
-          }}
-          className="flex-1 border border-gray-300 rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-blue-500"
-        />
+              <div className="relative inline-flex items-center">
+                <ListFilter
+                  size={15}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-3 text-[#5F554F]"
+                />
+                <select
+                  aria-label="กรองตามสถานะสินค้า"
+                  value={activeFilter}
+                  onChange={(e) => {
+                    const next = e.target.value as "all" | "active" | "inactive";
+                    setActiveFilter(next);
+                    navigateWithQuery(search, next, 1);
+                  }}
+                  className={`${CONTROL_BASE} cursor-pointer appearance-none pl-9 pr-8 font-medium hover:bg-[#F8F6F3]`}>
+                  <option value="all">สถานะ: ทั้งหมด</option>
+                  <option value="active">สถานะ: ใช้งานอยู่</option>
+                  <option value="inactive">สถานะ: ปิดใช้งาน</option>
+                </select>
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-2.5 text-[10px] text-[#5F554F]">
+                  ▼
+                </span>
+              </div>
 
-        <select
-          value={activeFilter}
-          onChange={(e) => {
-            const next = e.target.value as "all" | "active" | "inactive";
-            setActiveFilter(next);
-            navigateWithQuery(search, next, 1);
-          }}
-          className="border border-gray-300 rounded-lg px-4 py-3 bg-white">
-          <option value="all">All Status</option>
-          <option value="active">Active Only</option>
-          <option value="inactive">Inactive Only</option>
-        </select>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={handleResetFilters}
+                  className={`${CONTROL_BASE} inline-flex cursor-pointer items-center gap-1.5 px-3 font-medium text-[#793E25] hover:bg-[#F0E0D4]/50`}>
+                  <RotateCcw size={14} aria-hidden="true" />
+                  <span className="whitespace-nowrap">ล้างตัวกรอง</span>
+                </button>
+              )}
 
-        <button
-          type="submit"
-          disabled={isPending}
-          className="bg-blue-600 hover:bg-blue-700 text-white px-5 py-3 rounded-lg font-medium cursor-pointer">
-          Search
-        </button>
-      </form>
+              <Link
+                href="/receiving"
+                className={`${CONTROL_BASE} inline-flex items-center gap-2 px-3.5 font-medium hover:bg-[#F8F6F3]`}>
+                <PackagePlus
+                  size={15}
+                  aria-hidden="true"
+                  className="text-[#5F554F]"
+                />
+                <span className="whitespace-nowrap">รับสินค้าเข้า</span>
+              </Link>
+            </div>
+          </div>
 
-      {/* Product Table */}
-      <div className="bg-white rounded-xl shadow overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr className="border-b">
-                <th className="text-left p-5">SKU</th>
-                <th className="text-left p-5">Name</th>
-                <th className="text-left p-5">Category</th>
-                <th className="text-left p-5">Price (THB)</th>
-                <th className="text-left p-5">Stock</th>
-                <th className="text-left p-5">Status</th>
-                <th className="text-left p-5">Action</th>
-              </tr>
-            </thead>
+          {/* 4. Product Data Table Card (Independent Scroll Container) */}
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[14px] border border-[#E5DFD9] bg-white shadow-[0_1px_3px_rgba(48,36,31,0.04)]">
+            {initialData.items.length > 0 ? (
+              <>
+                {/* Desktop / Tablet Data Table (>= 768px) with Sticky Header */}
+                <div
+                  tabIndex={0}
+                  role="region"
+                  aria-label="ตารางรายการสินค้า"
+                  className="hidden min-h-0 flex-1 overflow-auto scroll-pt-[45px] md:block focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#793E25]">
+                  <table className="w-full min-w-[780px] border-separate border-spacing-0 text-left text-sm">
+                    <thead className="sticky top-0 z-10 bg-[#F5F1ED]">
+                      <tr>
+                        <th
+                          scope="col"
+                          className="border-b border-[#E5DFD9] bg-[#F5F1ED] px-4 py-3 text-[13px] font-medium whitespace-nowrap text-[#5F554F]">
+                          สินค้า
+                        </th>
+                        <th
+                          scope="col"
+                          className="border-b border-[#E5DFD9] bg-[#F5F1ED] px-4 py-3 text-[13px] font-medium whitespace-nowrap text-[#5F554F]">
+                          SKU
+                        </th>
+                        <th
+                          scope="col"
+                          className="border-b border-[#E5DFD9] bg-[#F5F1ED] px-4 py-3 text-[13px] font-medium whitespace-nowrap text-[#5F554F]">
+                          หมวดหมู่
+                        </th>
+                        <th
+                          scope="col"
+                          className="border-b border-[#E5DFD9] bg-[#F5F1ED] px-4 py-3 text-center text-[13px] font-medium whitespace-nowrap text-[#5F554F]">
+                          กลุ่มตัวเลือก
+                        </th>
+                        <th
+                          scope="col"
+                          className="border-b border-[#E5DFD9] bg-[#F5F1ED] px-4 py-3 text-right text-[13px] font-medium whitespace-nowrap text-[#5F554F]">
+                          ราคา
+                        </th>
+                        <th
+                          scope="col"
+                          className="border-b border-[#E5DFD9] bg-[#F5F1ED] px-4 py-3 text-center text-[13px] font-medium whitespace-nowrap text-[#5F554F]">
+                          จำนวนคงเหลือ
+                        </th>
+                        <th
+                          scope="col"
+                          className="border-b border-[#E5DFD9] bg-[#F5F1ED] px-4 py-3 text-center text-[13px] font-medium whitespace-nowrap text-[#5F554F]">
+                          สถานะ
+                        </th>
+                        <th
+                          scope="col"
+                          className="border-b border-[#E5DFD9] bg-[#F5F1ED] px-4 py-3 text-right text-[13px] font-medium whitespace-nowrap text-[#5F554F]">
+                          การดำเนินการ
+                        </th>
+                      </tr>
+                    </thead>
 
-            <tbody>
-              {initialData.items.map((product) => (
-                <tr
-                  key={product.id}
-                  className="border-b hover:bg-gray-50 transition-colors">
-                  <td className="p-5 font-mono text-sm text-gray-600">
-                    {product.sku}
-                  </td>
-
-                  <td className="p-5 font-medium">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span>{product.name}</span>
-                      {product.variantGroup && (
-                        <span className="inline-block px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 text-xs font-medium">
-                          {product.variantGroup}
-                        </span>
-                      )}
-                    </div>
-                  </td>
-
-                  <td className="p-5">{product.category}</td>
-
-                  <td className="p-5">{formatThb(product.priceMinor)}</td>
-
-                  <td
-                    className={`p-5 font-medium ${
-                      product.stockQty <= product.lowStockThreshold
-                        ? "text-red-600"
-                        : "text-green-600"
-                    }`}>
-                    {product.stockQty} {product.unitName}
-                  </td>
-
-                  <td className="p-5">
-                    <span
-                      className={`inline-block px-2.5 py-0.5 rounded text-xs font-semibold ${
-                        product.active
-                          ? "bg-green-100 text-green-800"
-                          : "bg-gray-200 text-gray-600"
+                    <tbody
+                      className={`transition-opacity [&>tr:last-child>td]:border-b-0 ${
+                        isPending ? "opacity-65" : "opacity-100"
                       }`}>
-                      {product.active ? "Active" : "Inactive"}
-                    </span>
-                  </td>
+                      {initialData.items.map((product) => (
+                        <tr
+                          key={product.id}
+                          className="bg-white transition-colors hover:bg-[#FAF7F4]">
+                          <td className="border-b border-[#EFEAE5] px-4 py-3.5">
+                            <div className="flex min-w-[200px] items-center gap-3">
+                              <ProductThumbnail
+                                name={product.name}
+                                imageUrl={product.imageUrl}
+                              />
+                              <div className="min-w-0">
+                                <span className="block truncate font-semibold text-[#30241F]">
+                                  {product.name}
+                                </span>
+                                {product.isBundle && (
+                                  <span className="mt-0.5 inline-block rounded bg-[#F0E0D4] px-1.5 py-0.5 text-[11px] font-medium text-[#793E25]">
+                                    สินค้าชุด
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </td>
 
-                  <td className="p-5">
-                    <div className="flex flex-wrap gap-3 text-sm">
-                      <button
-                        type="button"
-                        onClick={() => openEditModal(product)}
-                        className="text-blue-600 hover:underline cursor-pointer">
-                        Edit
-                      </button>
+                          <td className="border-b border-[#EFEAE5] px-4 py-3.5 font-mono text-xs whitespace-nowrap text-[#5F554F]">
+                            {product.sku}
+                          </td>
 
-                      <button
-                        type="button"
-                        onClick={() => openStockModal(product)}
-                        className="text-emerald-700 hover:underline cursor-pointer">
-                        Stock
-                      </button>
+                          <td className="border-b border-[#EFEAE5] px-4 py-3.5 whitespace-nowrap text-[#5F554F]">
+                            {product.category}
+                          </td>
 
-                      <button
-                        type="button"
-                        disabled={isPending}
-                        onClick={() => handleToggleActive(product)}
-                        className="text-red-600 hover:underline cursor-pointer disabled:opacity-50">
-                        {product.active ? "Deactivate" : "Activate"}
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                          <td className="border-b border-[#EFEAE5] px-4 py-3.5 text-center whitespace-nowrap">
+                            {product.variantGroup ? (
+                              <span className="inline-block rounded-md bg-[#F5EFEA] px-2 py-0.5 text-xs font-medium text-[#65321E]">
+                                {product.variantGroup}
+                              </span>
+                            ) : (
+                              <span className="text-[#9A8F88]">—</span>
+                            )}
+                          </td>
 
-        {initialData.items.length === 0 && (
-          <div className="p-10 text-center text-gray-500">
-            No products found. Click &ldquo;+ Add Product&rdquo; to add your
-            first product.
-          </div>
-        )}
+                          <td className="border-b border-[#EFEAE5] px-4 py-3.5 text-right font-semibold whitespace-nowrap text-[#30241F] tabular-nums">
+                            {formatThb(product.priceMinor)}
+                          </td>
 
-        {/* Pagination */}
-        {initialData.totalPages > 1 && (
-          <div className="flex items-center justify-between px-5 py-4 border-t text-sm text-gray-600">
-            <span>
-              Page {initialData.page} of {initialData.totalPages} (
-              {initialData.totalCount} items)
-            </span>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={initialData.page <= 1 || isPending || search.trim() !== initialSearch}
-                onClick={() =>
-                  navigateWithQuery(initialSearch, initialActiveFilter, initialData.page - 1)
-                }
-                className="px-3 py-1.5 border rounded-lg disabled:opacity-40 cursor-pointer">
-                Previous
-              </button>
-              <button
-                type="button"
-                disabled={initialData.page >= initialData.totalPages || isPending || search.trim() !== initialSearch}
-                onClick={() =>
-                  navigateWithQuery(initialSearch, initialActiveFilter, initialData.page + 1)
-                }
-                className="px-3 py-1.5 border rounded-lg disabled:opacity-40 cursor-pointer">
-                Next
-              </button>
+                          <td className="border-b border-[#EFEAE5] px-4 py-3.5 text-center whitespace-nowrap">
+                            <StockBadge
+                              stockQty={product.stockQty}
+                              lowStockThreshold={product.lowStockThreshold}
+                              unitName={product.unitName}
+                            />
+                          </td>
+
+                          <td className="border-b border-[#EFEAE5] px-4 py-3.5 text-center whitespace-nowrap">
+                            <StatusPill active={product.active} />
+                          </td>
+
+                          <td className="border-b border-[#EFEAE5] px-4 py-3.5 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center justify-end gap-1">
+                              <button
+                                type="button"
+                                onClick={() => openEditModal(product)}
+                                aria-label={`แก้ไข ${product.name}`}
+                                title="แก้ไขสินค้า"
+                                className={`${ICON_ACTION_BASE} hover:bg-[#F0E0D4]/70 hover:text-[#793E25]`}>
+                                <Pencil size={16} strokeWidth={1.85} aria-hidden="true" />
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => openStockModal(product)}
+                                aria-label={`ปรับสต็อกและประวัติ ${product.name}`}
+                                title="ปรับสต็อก / ประวัติ"
+                                className={`${ICON_ACTION_BASE} hover:bg-[#E1EDDE] hover:text-[#28632D]`}>
+                                <History size={16} strokeWidth={1.85} aria-hidden="true" />
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={isPending}
+                                onClick={() => handleToggleActive(product)}
+                                aria-label={
+                                  product.active
+                                    ? `ปิดใช้งาน ${product.name}`
+                                    : `เปิดใช้งาน ${product.name}`
+                                }
+                                title={product.active ? "ปิดใช้งาน" : "เปิดใช้งาน"}
+                                className={`${ICON_ACTION_BASE} ${
+                                  product.active
+                                    ? "hover:bg-[#FBE8E8] hover:text-[#A32F35]"
+                                    : "hover:bg-[#E1EDDE] hover:text-[#28632D]"
+                                }`}>
+                                {product.active ? (
+                                  <Archive size={16} strokeWidth={1.85} aria-hidden="true" />
+                                ) : (
+                                  <ArchiveRestore
+                                    size={16}
+                                    strokeWidth={1.85}
+                                    aria-hidden="true"
+                                  />
+                                )}
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Mobile Stacked List (< 768px) to avoid horizontal overflow */}
+                <ul
+                  className={`divide-y divide-[#EFEAE5] md:hidden ${
+                    isPending ? "opacity-65" : "opacity-100"
+                  }`}>
+                  {initialData.items.map((product) => (
+                    <li key={product.id} className="space-y-3 bg-white p-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <ProductThumbnail
+                            name={product.name}
+                            imageUrl={product.imageUrl}
+                          />
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold text-[#30241F]">
+                              {product.name}
+                            </p>
+                            <p className="mt-0.5 truncate font-mono text-xs text-[#5F554F]">
+                              {product.sku} · {product.category}
+                            </p>
+                          </div>
+                        </div>
+                        <StatusPill active={product.active} />
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                        <span className="font-bold text-[#30241F] tabular-nums">
+                          {formatThb(product.priceMinor)}
+                        </span>
+                        <StockBadge
+                          stockQty={product.stockQty}
+                          lowStockThreshold={product.lowStockThreshold}
+                          unitName={product.unitName}
+                        />
+                      </div>
+
+                      {(product.variantGroup || product.isBundle) && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {product.variantGroup && (
+                            <span className="rounded-md bg-[#F5EFEA] px-2 py-0.5 text-xs font-medium text-[#65321E]">
+                              {product.variantGroup}
+                            </span>
+                          )}
+                          {product.isBundle && (
+                            <span className="rounded-md bg-[#F0E0D4] px-2 py-0.5 text-xs font-medium text-[#793E25]">
+                              สินค้าชุด
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-end gap-1.5 border-t border-[#F1ECE7] pt-2.5">
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(product)}
+                          className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-[8px] border border-[#E5DFD9] bg-white px-3 text-xs font-medium text-[#30241F] hover:bg-[#F8F6F3]">
+                          <Pencil size={14} aria-hidden="true" />
+                          <span>แก้ไข</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openStockModal(product)}
+                          className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-[8px] border border-[#E5DFD9] bg-white px-3 text-xs font-medium text-[#28632D] hover:bg-[#E1EDDE]/60">
+                          <History size={14} aria-hidden="true" />
+                          <span>สต็อก</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isPending}
+                          onClick={() => handleToggleActive(product)}
+                          className={`inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-[8px] border border-[#E5DFD9] bg-white px-3 text-xs font-medium disabled:opacity-50 ${
+                            product.active
+                              ? "text-[#A32F35] hover:bg-[#FBE8E8]/60"
+                              : "text-[#28632D] hover:bg-[#E1EDDE]/60"
+                          }`}>
+                          {product.active ? (
+                            <>
+                              <Archive size={14} aria-hidden="true" />
+                              <span>ปิดใช้งาน</span>
+                            </>
+                          ) : (
+                            <>
+                              <ArchiveRestore size={14} aria-hidden="true" />
+                              <span>เปิดใช้งาน</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              /* Empty State centered in the remaining table card height */
+              <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-6 py-14 text-center">
+                <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[#F5F1ED] text-[#71665F]">
+                  <Package size={22} aria-hidden="true" />
+                </div>
+                <p className="text-sm font-semibold text-[#30241F]">
+                  {hasActiveFilters
+                    ? "ไม่พบสินค้าที่ตรงกับตัวกรอง"
+                    : "ยังไม่มีรายการสินค้า"}
+                </p>
+                <p className="mt-1 text-xs text-[#5F554F]">
+                  {hasActiveFilters
+                    ? "ลองเปลี่ยนคำค้นหาหรือล้างตัวกรองเพื่อดูรายการทั้งหมด"
+                    : "กดปุ่ม \"เพิ่มสินค้า\" ด้านขวาบนเพื่อเริ่มต้นเพิ่มสินค้าแรกของคุณ"}
+                </p>
+                <div className="mt-4">
+                  {hasActiveFilters ? (
+                    <button
+                      type="button"
+                      onClick={handleResetFilters}
+                      className={`${CONTROL_BASE} inline-flex cursor-pointer items-center gap-1.5 px-4 font-medium hover:bg-[#F8F6F3]`}>
+                      <RotateCcw size={14} aria-hidden="true" />
+                      <span>ล้างตัวกรอง</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={openCreateModal}
+                      className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-[10px] bg-[#793E25] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#65321E]">
+                      <Plus size={16} aria-hidden="true" />
+                      <span>เพิ่มสินค้า</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Table Footer: Summary & Pagination (always visible at bottom of card) */}
+            <div className="flex shrink-0 flex-col gap-3 border-t border-[#E5DFD9] bg-[#FAF8F6] px-4 py-3 text-xs text-[#5F554F] sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 tabular-nums">
+                <span>
+                  แสดง {initialData.items.length} จาก {initialData.totalCount}{" "}
+                  รายการ
+                </span>
+                <span aria-hidden="true" className="text-[#CFC5BC] xl:hidden">
+                  ·
+                </span>
+                <span className="xl:hidden">
+                  ใช้งานอยู่ {initialData.stats.activeProducts}
+                </span>
+                <span aria-hidden="true" className="text-[#CFC5BC] xl:hidden">
+                  ·
+                </span>
+                <span className="xl:hidden">
+                  สต็อกรวม{" "}
+                  {initialData.stats.totalStock.toLocaleString(DEFAULT_LOCALE)}
+                </span>
+                <span aria-hidden="true" className="text-[#CFC5BC] xl:hidden">
+                  ·
+                </span>
+                <span className="xl:hidden">
+                  {initialData.stats.categoriesCount} หมวดหมู่
+                </span>
+              </div>
+
+              {initialData.totalPages > 1 && (
+                <div className="flex items-center gap-2 self-end sm:self-auto">
+                  <span className="tabular-nums">
+                    หน้า {initialData.page} / {initialData.totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={initialData.page <= 1 || isPending || search.trim() !== initialSearch}
+                    onClick={() =>
+                      navigateWithQuery(initialSearch, initialActiveFilter, initialData.page - 1)
+                    }
+                    className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-[8px] border border-[#E5DFD9] bg-white px-2.5 text-xs font-medium text-[#30241F] transition-colors hover:bg-[#F8F6F3] disabled:cursor-not-allowed disabled:opacity-45">
+                    <ChevronLeft size={14} aria-hidden="true" />
+                    <span>ก่อนหน้า</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={
+                      initialData.page >= initialData.totalPages || isPending || search.trim() !== initialSearch
+                    }
+                    onClick={() =>
+                      navigateWithQuery(initialSearch, initialActiveFilter, initialData.page + 1)
+                    }
+                    className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-[8px] border border-[#E5DFD9] bg-white px-2.5 text-xs font-medium text-[#30241F] transition-colors hover:bg-[#F8F6F3] disabled:cursor-not-allowed disabled:opacity-45">
+                    <span>ถัดไป</span>
+                    <ChevronRight size={14} aria-hidden="true" />
+                  </button>
+                </div>
+              )}
             </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
-      </div>
-      <div hidden={tab !== "conversions"}>
+      {activeTab === "categories" && (
+        <CategoriesPanel
+          categories={categories}
+          categoryForm={categoryForm}
+          onOpenEdit={(category) => {
+            setFeedback(null);
+            setCategoryForm(category);
+          }}
+          onCloseForm={() => setCategoryForm(null)}
+          onFeedback={setFeedback}
+        />
+      )}
+
       {/* Stock Conversions */}
-      <section className="mt-10 space-y-6">
-        <div>
-          <h2 className="text-3xl font-bold">Stock Conversions</h2>
-          <p className="text-gray-500 mt-1">
-            Define pack-to-piece or batch conversion rules and convert stock
-            atomically.
-          </p>
-        </div>
+      {activeTab === "conversions" && (
+        <div
+          role="tabpanel"
+          id="products-panel-conversions"
+          aria-labelledby="products-tab-conversions"
+          className="min-h-0 flex-1 space-y-5 overflow-y-auto pb-2 pr-1">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {/* Create Conversion Rule */}
+            <form
+              onSubmit={handleCreateConversionRule}
+              className="space-y-4 rounded-[14px] border border-[#E5DFD9] bg-white p-5 shadow-[0_1px_3px_rgba(48,36,31,0.04)]">
+              <div>
+                <h2 className="text-base font-bold text-[#30241F]">
+                  สร้างกฎการแปลงหน่วย
+                </h2>
+                <p className="mt-0.5 text-xs text-[#5F554F]">
+                  กำหนดอัตราส่วนจากสินค้าต้นทาง (เช่น กล่อง) เป็นสินค้าปลายทาง
+                  (เช่น ชิ้น)
+                </p>
+              </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Create Conversion Rule */}
-          <form
-            id="conversion-form" tabIndex={-1} onSubmit={handleCreateConversionRule}
-            className="bg-white rounded-xl shadow p-6 space-y-4">
-            <h3 className="text-lg font-semibold">Create Conversion Rule</h3>
-
-            <div>
-              <label
-                htmlFor="conv-source-sku"
-                className="block text-sm font-medium mb-1">
-                Source SKU
-              </label>
-              <select
-                id="conv-source-sku"
-                value={convSourceProductId}
-                onChange={(e) => setConvSourceProductId(e.target.value)}
-                disabled={isPending}
-                required
-                className="w-full border rounded-lg px-3 py-2 bg-white">
-                <option value="">Select source product...</option>
-                {allActiveProducts.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.sku} — {p.name} ({p.unitName})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label
-                htmlFor="conv-target-sku"
-                className="block text-sm font-medium mb-1">
-                Target SKU
-              </label>
-              <select
-                id="conv-target-sku"
-                value={convTargetProductId}
-                onChange={(e) => setConvTargetProductId(e.target.value)}
-                disabled={isPending}
-                required
-                className="w-full border rounded-lg px-3 py-2 bg-white">
-                <option value="">Select target product...</option>
-                {allActiveProducts.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.sku} — {p.name} ({p.unitName})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label
-                htmlFor="conv-output-qty"
-                className="block text-sm font-medium mb-1">
-                Output Qty per 1 Source
-              </label>
-              <input
-                id="conv-output-qty"
-                type="number"
-                min={1}
-                step={1}
-                required
-                value={convOutputQty}
-                onChange={(e) => setConvOutputQty(e.target.value)}
-                disabled={isPending}
-                className="w-full border rounded-lg px-3 py-2"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={isPending}
-              className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-medium cursor-pointer disabled:opacity-50">
-              {isPending ? "Saving..." : "Add Conversion Rule"}
-            </button>
-          </form>
-
-          {/* Execute Stock Conversion */}
-          <form
-            onSubmit={handleExecuteConversion}
-            className="bg-white rounded-xl shadow p-6 space-y-4">
-            <h3 className="text-lg font-semibold">Execute Conversion</h3>
-
-            <div>
-              <label
-                htmlFor="exec-rule-id"
-                className="block text-sm font-medium mb-1">
-                Conversion Rule
-              </label>
-              <select
-                id="exec-rule-id"
-                value={execRuleId}
-                onChange={(e) => {
-                  setExecRuleId(e.target.value);
-                  resetConversionRequestId();
-                }}
-                disabled={isPending}
-                required
-                className="w-full border rounded-lg px-3 py-2 bg-white">
-                <option value="">Select active rule...</option>
-                {activeConversionRules.map((rule) => (
-                  <option key={rule.id} value={rule.id}>
-                    {formatProductLabel(rule.sourceProductId)} →{" "}
-                    {rule.outputQtyPerSource} ×{" "}
-                    {formatProductLabel(rule.targetProductId)} (v{rule.version})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label
-                  htmlFor="exec-source-qty"
-                  className="block text-sm font-medium mb-1">
-                  Source Qty
+                  htmlFor="conv-source-sku"
+                  className="mb-1 block text-xs font-semibold text-[#30241F]">
+                  สินค้าต้นทาง (Source SKU)
+                </label>
+                <select
+                  id="conv-source-sku"
+                  ref={conversionSourceRef}
+                  value={convSourceProductId}
+                  onChange={(e) => setConvSourceProductId(e.target.value)}
+                  disabled={isPending}
+                  required
+                  className={INPUT_BASE}>
+                  <option value="">เลือกสินค้าต้นทาง...</option>
+                  {allActiveProducts.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.sku} · {p.name} ({p.unitName})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="conv-target-sku"
+                  className="mb-1 block text-xs font-semibold text-[#30241F]">
+                  สินค้าปลายทาง (Target SKU)
+                </label>
+                <select
+                  id="conv-target-sku"
+                  value={convTargetProductId}
+                  onChange={(e) => setConvTargetProductId(e.target.value)}
+                  disabled={isPending}
+                  required
+                  className={INPUT_BASE}>
+                  <option value="">เลือกสินค้าปลายทาง...</option>
+                  {allActiveProducts.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.sku} · {p.name} ({p.unitName})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="conv-output-qty"
+                  className="mb-1 block text-xs font-semibold text-[#30241F]">
+                  จำนวนที่ได้ต่อ 1 หน่วยต้นทาง
                 </label>
                 <input
-                  id="exec-source-qty"
+                  id="conv-output-qty"
                   type="number"
                   min={1}
                   step={1}
                   required
-                  value={execSourceQty}
-                  onChange={(e) => {
-                    setExecSourceQty(e.target.value);
-                    resetConversionRequestId();
-                  }}
+                  value={convOutputQty}
+                  onChange={(e) => setConvOutputQty(e.target.value)}
                   disabled={isPending}
-                  className="w-full border rounded-lg px-3 py-2"
+                  className={INPUT_BASE}
                 />
               </div>
 
-              <div className="sm:col-span-2">
+              <button
+                type="submit"
+                disabled={isPending}
+                className="inline-flex h-10 cursor-pointer items-center justify-center rounded-[10px] bg-[#793E25] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#65321E] disabled:opacity-50">
+                {isPending ? "กำลังบันทึก..." : "เพิ่มกฎการแปลงหน่วย"}
+              </button>
+            </form>
+
+            {/* Execute Stock Conversion */}
+            <form
+              onSubmit={handleExecuteConversion}
+              className="space-y-4 rounded-[14px] border border-[#E5DFD9] bg-white p-5 shadow-[0_1px_3px_rgba(48,36,31,0.04)]">
+              <div>
+                <h2 className="text-base font-bold text-[#30241F]">
+                  ดำเนินการแปลงสต็อก
+                </h2>
+                <p className="mt-0.5 text-xs text-[#5F554F]">
+                  ตัดสต็อกต้นทางและเพิ่มสต็อกปลายทางแบบอะตอมมิกพร้อมบันทึกประวัติ
+                </p>
+              </div>
+
+              <div>
                 <label
-                  htmlFor="exec-reason"
-                  className="block text-sm font-medium mb-1">
-                  Reason
+                  htmlFor="exec-rule-id"
+                  className="mb-1 block text-xs font-semibold text-[#30241F]">
+                  กฎการแปลงหน่วย
                 </label>
-                <input
-                  id="exec-reason"
-                  type="text"
-                  required
-                  minLength={2}
-                  value={execReason}
+                <select
+                  id="exec-rule-id"
+                  value={execRuleId}
                   onChange={(e) => {
-                    setExecReason(e.target.value);
+                    setExecRuleId(e.target.value);
                     resetConversionRequestId();
                   }}
                   disabled={isPending}
-                  placeholder="e.g. Repack whole box into slices"
-                  className="w-full border rounded-lg px-3 py-2"
-                />
+                  required
+                  className={INPUT_BASE}>
+                  <option value="">เลือกกฎที่ใช้งานอยู่...</option>
+                  {activeConversionRules.map((rule) => (
+                    <option key={rule.id} value={rule.id}>
+                      {formatProductLabel(rule.sourceProductId)} →{" "}
+                      {rule.outputQtyPerSource} ×{" "}
+                      {formatProductLabel(rule.targetProductId)} (v{rule.version})
+                    </option>
+                  ))}
+                </select>
               </div>
-            </div>
 
-            <button
-              type="submit"
-              disabled={isPending || activeConversionRules.length === 0}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-sm font-medium cursor-pointer disabled:opacity-50">
-              {isPending ? "Converting..." : "Convert Stock"}
-            </button>
-          </form>
-        </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <label
+                    htmlFor="exec-source-qty"
+                    className="mb-1 block text-xs font-semibold text-[#30241F]">
+                    จำนวนต้นทาง
+                  </label>
+                  <input
+                    id="exec-source-qty"
+                    type="number"
+                    min={1}
+                    step={1}
+                    required
+                    value={execSourceQty}
+                    onChange={(e) => {
+                      setExecSourceQty(e.target.value);
+                      resetConversionRequestId();
+                    }}
+                    disabled={isPending}
+                    className={INPUT_BASE}
+                  />
+                </div>
 
-        {/* Conversion Rules List */}
-        <div className="bg-white rounded-xl shadow overflow-hidden">
-          <div className="px-6 py-4 border-b">
-            <h3 className="text-lg font-semibold">Conversion Rules</h3>
+                <div className="sm:col-span-2">
+                  <label
+                    htmlFor="exec-reason"
+                    className="mb-1 block text-xs font-semibold text-[#30241F]">
+                    เหตุผล
+                  </label>
+                  <input
+                    id="exec-reason"
+                    type="text"
+                    required
+                    minLength={2}
+                    value={execReason}
+                    onChange={(e) => {
+                      setExecReason(e.target.value);
+                      resetConversionRequestId();
+                    }}
+                    disabled={isPending}
+                    placeholder="เช่น แบ่งกล่องขายเป็นชิ้น"
+                    className={INPUT_BASE}
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isPending || activeConversionRules.length === 0}
+                className="inline-flex h-10 cursor-pointer items-center justify-center rounded-[10px] bg-[#28632D] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#1F4F23] disabled:opacity-50">
+                {isPending ? "กำลังแปลงสต็อก..." : "แปลงสต็อก"}
+              </button>
+            </form>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b">
-                  <th className="text-left p-4">Source</th>
-                  <th className="text-left p-4">Target</th>
-                  <th className="text-left p-4">Output / Source</th>
-                  <th className="text-left p-4">Version</th>
-                  <th className="text-left p-4">Status</th>
-                  <th className="text-left p-4">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {conversionRules.map((rule) => (
-                  <tr
-                    key={rule.id}
-                    className="border-b hover:bg-gray-50 transition-colors">
-                    <td className="p-4">
-                      {formatProductLabel(rule.sourceProductId)}
-                    </td>
-                    <td className="p-4">
-                      {formatProductLabel(rule.targetProductId)}
-                    </td>
-                    <td className="p-4 font-medium">
-                      {rule.outputQtyPerSource}
-                    </td>
-                    <td className="p-4 text-gray-500">v{rule.version}</td>
-                    <td className="p-4">
-                      <span
-                        className={`inline-block px-2.5 py-0.5 rounded text-xs font-semibold ${
-                          rule.active
-                            ? "bg-green-100 text-green-800"
-                            : "bg-gray-200 text-gray-600"
-                        }`}>
-                        {rule.active ? "Active" : "Inactive"}
-                      </span>
-                    </td>
-                    <td className="p-4">
-                      <button
-                        type="button"
-                        disabled={isPending}
-                        onClick={() => handleToggleRuleActive(rule)}
-                        className="text-blue-600 hover:underline cursor-pointer disabled:opacity-50">
-                        {rule.active ? "Deactivate" : "Activate"}
-                      </button>
-                    </td>
+
+          {/* Conversion Rules Table */}
+          <div className="overflow-hidden rounded-[14px] border border-[#E5DFD9] bg-white shadow-[0_1px_3px_rgba(48,36,31,0.04)]">
+            <div className="border-b border-[#E5DFD9] px-5 py-3.5">
+              <h2 className="text-sm font-bold text-[#30241F]">
+                กฎการแปลงหน่วยทั้งหมด ({conversionRules.length})
+              </h2>
+            </div>
+            <div
+              tabIndex={0}
+              role="region"
+              aria-label="ตารางกฎการแปลงหน่วย"
+              className="overflow-x-auto">
+              <table className="w-full min-w-[680px] border-collapse text-left text-sm">
+                <thead className="border-b border-[#E5DFD9] bg-[#F5F1ED]">
+                  <tr>
+                    <th className="px-4 py-3 text-[13px] font-medium text-[#5F554F]">
+                      สินค้าต้นทาง
+                    </th>
+                    <th className="px-4 py-3 text-[13px] font-medium text-[#5F554F]">
+                      สินค้าปลายทาง
+                    </th>
+                    <th className="px-4 py-3 text-center text-[13px] font-medium text-[#5F554F]">
+                      อัตราส่วนที่ได้
+                    </th>
+                    <th className="px-4 py-3 text-center text-[13px] font-medium text-[#5F554F]">
+                      เวอร์ชัน
+                    </th>
+                    <th className="px-4 py-3 text-center text-[13px] font-medium text-[#5F554F]">
+                      สถานะ
+                    </th>
+                    <th className="px-4 py-3 text-right text-[13px] font-medium text-[#5F554F]">
+                      การดำเนินการ
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {conversionRules.length === 0 && (
-            <div className="p-6 text-center text-sm text-gray-500">
-              No conversion rules defined yet.
+                </thead>
+                <tbody className="divide-y divide-[#EFEAE5]">
+                  {conversionRules.map((rule) => (
+                    <tr key={rule.id} className="hover:bg-[#FAF7F4]">
+                      <td className="px-4 py-3 text-[#30241F]">
+                        {formatProductLabel(rule.sourceProductId)}
+                      </td>
+                      <td className="px-4 py-3 text-[#30241F]">
+                        {formatProductLabel(rule.targetProductId)}
+                      </td>
+                      <td className="px-4 py-3 text-center font-semibold text-[#30241F] tabular-nums">
+                        {rule.outputQtyPerSource}
+                      </td>
+                      <td className="px-4 py-3 text-center text-[#5F554F] tabular-nums">
+                        v{rule.version}
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        <StatusPill active={rule.active} />
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          type="button"
+                          disabled={isPending}
+                          onClick={() => handleToggleRuleActive(rule)}
+                          className="cursor-pointer rounded-[8px] px-2.5 py-1 text-xs font-semibold text-[#793E25] transition-colors hover:bg-[#F0E0D4]/60 disabled:opacity-50">
+                          {rule.active ? "ปิดใช้งาน" : "เปิดใช้งาน"}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          )}
-        </div>
-
-        {/* Recent Stock Conversions History */}
-        <div className="bg-white rounded-xl shadow overflow-hidden">
-          <div className="px-6 py-4 border-b">
-            <h3 className="text-lg font-semibold">Recent Stock Conversions</h3>
+            {conversionRules.length === 0 && (
+              <p className="px-5 py-8 text-center text-sm text-[#5F554F]">
+                ยังไม่มีกฎการแปลงหน่วยสต็อก
+              </p>
+            )}
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b">
-                  <th className="text-left p-4">Date</th>
-                  <th className="text-left p-4">Source</th>
-                  <th className="text-left p-4">Target</th>
-                  <th className="text-left p-4">Rule Ver.</th>
-                  <th className="text-left p-4">Reason</th>
-                </tr>
-              </thead>
-              <tbody>
-                {stockConversions.map((conv) => (
-                  <tr
-                    key={conv.id}
-                    className="border-b hover:bg-gray-50 transition-colors">
-                    <td className="p-4 text-gray-600 whitespace-nowrap">
-                      {formatTimestamp(conv.createdAt)}
-                    </td>
-                    <td className="p-4">
-                      <span className="font-medium text-red-600">
-                        -{conv.sourceQty}
-                      </span>{" "}
-                      {formatProductLabel(conv.sourceProductId)}
-                    </td>
-                    <td className="p-4">
-                      <span className="font-medium text-green-600">
-                        +{conv.targetQty}
-                      </span>{" "}
-                      {formatProductLabel(conv.targetProductId)}
-                    </td>
-                    <td className="p-4 text-gray-500">v{conv.ruleVersion}</td>
-                    <td className="p-4">{conv.reason}</td>
+
+          {/* Recent Stock Conversions History */}
+          <div className="overflow-hidden rounded-[14px] border border-[#E5DFD9] bg-white shadow-[0_1px_3px_rgba(48,36,31,0.04)]">
+            <div className="border-b border-[#E5DFD9] px-5 py-3.5">
+              <h2 className="text-sm font-bold text-[#30241F]">
+                ประวัติการแปลงสต็อกล่าสุด
+              </h2>
+            </div>
+            <div
+              tabIndex={0}
+              role="region"
+              aria-label="ตารางประวัติการแปลงสต็อก"
+              className="overflow-x-auto">
+              <table className="w-full min-w-[680px] border-collapse text-left text-sm">
+                <thead className="border-b border-[#E5DFD9] bg-[#F5F1ED]">
+                  <tr>
+                    <th className="px-4 py-3 text-[13px] font-medium text-[#5F554F]">
+                      วันที่
+                    </th>
+                    <th className="px-4 py-3 text-[13px] font-medium text-[#5F554F]">
+                      ต้นทาง
+                    </th>
+                    <th className="px-4 py-3 text-[13px] font-medium text-[#5F554F]">
+                      ปลายทาง
+                    </th>
+                    <th className="px-4 py-3 text-center text-[13px] font-medium text-[#5F554F]">
+                      เวอร์ชันกฎ
+                    </th>
+                    <th className="px-4 py-3 text-[13px] font-medium text-[#5F554F]">
+                      เหตุผล
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {stockConversions.length === 0 && (
-            <div className="p-6 text-center text-sm text-gray-500">
-              No stock conversions recorded yet.
+                </thead>
+                <tbody className="divide-y divide-[#EFEAE5]">
+                  {stockConversions.map((conv) => (
+                    <tr key={conv.id} className="hover:bg-[#FAF7F4]">
+                      <td className="px-4 py-3 whitespace-nowrap text-[#5F554F] tabular-nums">
+                        {formatTimestamp(conv.createdAt)}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className="font-semibold text-[#A32F35] tabular-nums">
+                          -{conv.sourceQty}
+                        </span>{" "}
+                        <span className="text-[#30241F]">
+                          {formatProductLabel(conv.sourceProductId)}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className="font-semibold text-[#28632D] tabular-nums">
+                          +{conv.targetQty}
+                        </span>{" "}
+                        <span className="text-[#30241F]">
+                          {formatProductLabel(conv.targetProductId)}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-center text-[#5F554F] tabular-nums">
+                        v{conv.ruleVersion}
+                      </td>
+                      <td className="px-4 py-3 text-[#30241F]">
+                        {conv.reason}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          )}
+            {stockConversions.length === 0 && (
+              <p className="px-5 py-8 text-center text-sm text-[#5F554F]">
+                ยังไม่มีประวัติการแปลงสต็อก
+              </p>
+            )}
+          </div>
         </div>
-      </section>
+      )}
 
-      </div>
       {/* Add / Edit Product Modal */}
       {formMode !== "closed" && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-6">
-            <h2 className="text-2xl font-bold mb-4">
-              {formMode === "create" ? "Add Product" : "Edit Product"}
-            </h2>
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#30241F]/45 p-4 backdrop-blur-[1px]"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isPending) {
+              setSelectedImage(null);
+              setFormMode("closed");
+              setModalError(null);
+            }
+          }}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="product-form-modal-title"
+            className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-[16px] border border-[#E5DFD9] bg-white p-6 shadow-xl">
+            <div className="mb-4 flex items-start justify-between gap-3">
+              <h2
+                id="product-form-modal-title"
+                className="text-xl font-bold text-[#30241F]">
+                {formMode === "create" ? "เพิ่มสินค้า" : "แก้ไขสินค้า"}
+              </h2>
+              <button
+                type="button"
+                aria-label="ปิดหน้าต่าง"
+                disabled={isPending}
+                onClick={() => {
+                  setSelectedImage(null);
+                  setFormMode("closed");
+                  setModalError(null);
+                }}
+                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[8px] text-[#5F554F] hover:bg-[#F5F1ED] hover:text-[#30241F]">
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
+
+            {modalError && (
+              <div
+                role="alert"
+                className="mb-4 rounded-[10px] border border-[#A32F35]/25 bg-[#FBE8E8] px-3 py-2 text-xs font-medium text-[#8A262B]">
+                {modalError}
+              </div>
+            )}
 
             <form onSubmit={handleSubmitProduct} className="space-y-4">
               <div>
-                <label className="block text-sm font-medium mb-1">SKU</label>
+                <label
+                  htmlFor="product-sku-input"
+                  className="mb-1 block text-xs font-semibold text-[#30241F]">
+                  SKU
+                </label>
                 <input
+                  id="product-sku-input"
                   type="text"
                   required
                   value={sku}
                   onChange={(e) => setSku(e.target.value)}
                   disabled={isPending}
                   placeholder="e.g. MC-001"
-                  className="w-full border rounded-lg px-3 py-2"
+                  className={INPUT_BASE}
                 />
               </div>
 
               <div>
-                <label className="block text-sm font-medium mb-1">Name</label>
+                <label
+                  htmlFor="product-name-input"
+                  className="mb-1 block text-xs font-semibold text-[#30241F]">
+                  ชื่อสินค้า
+                </label>
                 <input
+                  id="product-name-input"
                   type="text"
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   disabled={isPending}
                   placeholder="e.g. Chiffon Cake Pandan"
-                  className="w-full border rounded-lg px-3 py-2"
+                  className={INPUT_BASE}
                 />
               </div>
 
               <div>
-                <label className="block text-sm font-medium mb-1">
-                  Category
+                <label
+                  htmlFor="product-category-input"
+                  className="mb-1 block text-xs font-semibold text-[#30241F]">
+                  หมวดหมู่
                 </label>
-                <select aria-label="หมวดหมู่" required value={categoryId} onChange={e => setCategoryId(e.target.value)} className="w-full rounded-lg border p-2">
-                    <option value="">เลือกหมวดหมู่</option>
-                    {categoryOptions.map(item => <option key={item.id} value={item.id}>{item.name}{item.active ? "" : " (ปิดใช้งาน)"}</option>)}
-                  </select>
+                <select
+                  id="product-category-input"
+                  required
+                  value={categoryId}
+                  onChange={(e) => setCategoryId(e.target.value)}
+                  disabled={isPending}
+                  className={INPUT_BASE}>
+                  <option value="" disabled>เลือกหมวดหมู่</option>
+                  {productCategoryOptions.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name}{item.active ? "" : " (ปิดใช้งาน)"}
+                    </option>
+                  ))}
+                </select>
+                {productCategoryOptions.length === 0 && (
+                  <p className="mt-1 text-xs text-[#5F554F]">
+                    กรุณาเพิ่มหรือเปิดใช้งานหมวดหมู่ก่อนบันทึกสินค้า
+                  </p>
+                )}
               </div>
 
               <div>
-                <label className="block text-sm font-medium mb-1">
-                  Price (THB ฿)
+                <label
+                  htmlFor="product-price-input"
+                  className="mb-1 block text-xs font-semibold text-[#30241F]">
+                  ราคา (บาท ฿)
                 </label>
                 <input
+                  id="product-price-input"
                   type="text"
                   inputMode="decimal"
                   required
@@ -1063,61 +1761,159 @@ export default function ProductsClient({
                   onChange={(e) => setPriceBaht(e.target.value)}
                   disabled={isPending}
                   placeholder="e.g. 165.00"
-                  className="w-full border rounded-lg px-3 py-2"
+                  className={`${INPUT_BASE} tabular-nums`}
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-sm font-medium mb-1">
-                    Unit Name
+                  <label
+                    htmlFor="product-unit-input"
+                    className="mb-1 block text-xs font-semibold text-[#30241F]">
+                    หน่วยนับ
                   </label>
                   <input
+                    id="product-unit-input"
                     type="text"
                     value={unitName}
                     onChange={(e) => setUnitName(e.target.value)}
                     disabled={isPending}
                     placeholder="pcs"
-                    className="w-full border rounded-lg px-3 py-2"
+                    className={INPUT_BASE}
                   />
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium mb-1">
-                    Low Stock Threshold
+                  <label
+                    htmlFor="product-threshold-input"
+                    className="mb-1 block text-xs font-semibold text-[#30241F]">
+                    จุดแจ้งเตือนสต็อกต่ำ
                   </label>
                   <input
+                    id="product-threshold-input"
                     type="number"
                     min={0}
                     step={1}
                     value={lowStockThreshold}
                     onChange={(e) => setLowStockThreshold(e.target.value)}
                     disabled={isPending}
-                    className="w-full border rounded-lg px-3 py-2"
+                    className={`${INPUT_BASE} tabular-nums`}
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-sm font-medium mb-1">
-                  Variant Group (optional)
+                <span className="mb-1 block text-xs font-semibold text-[#30241F]">
+                  รูปภาพสินค้า (ไม่บังคับ)
+                </span>
+
+                <div className="flex items-start gap-3">
+                  <div className="flex h-20 w-24 shrink-0 items-center justify-center overflow-hidden rounded-[12px] border border-[#E5DFD9] bg-[#F8F6F3]">
+                    {(selectedImage || imageUrl.trim()) ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={selectedImage?.preview ?? imageUrl.trim()}
+                        alt="ตัวอย่างรูปสินค้า"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <ImagePlus
+                        size={24}
+                        aria-hidden="true"
+                        className="text-[#71665F]/60"
+                      />
+                    )}
+                  </div>
+
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/gif"
+                        disabled={isPending}
+                        onChange={handleImageFileChange}
+                        className="peer sr-only"
+                        id="product-image-upload"
+                      />
+                      <label
+                        htmlFor="product-image-upload"
+                        className={`inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-[10px] border border-[#E5DFD9] bg-[#F8F6F3] px-3 py-1.5 text-xs font-medium text-[#30241F] transition-colors hover:border-[#793E25] hover:bg-[#F0E0D4]/60 peer-focus-visible:outline-2 peer-focus-visible:outline-[#793E25] ${
+                          isPending
+                            ? "pointer-events-none opacity-50"
+                            : ""
+                        }`}>
+                        <ImagePlus size={15} aria-hidden="true" />
+                        <span>
+                          {selectedImage ? "เปลี่ยนรูปภาพ" : "เลือกรูปภาพ"}
+                        </span>
+                      </label>
+
+                      {(selectedImage || imageUrl.trim()) && (
+                        <button
+                          type="button"
+                          disabled={isPending}
+                          onClick={() => {
+                            setSelectedImage(null);
+                            setImageUrl("");
+                            setImageUploadError(null);
+                          }}
+                          className="inline-flex min-h-[38px] cursor-pointer items-center gap-1 rounded-[10px] px-2.5 py-1.5 text-xs font-medium text-[#A32F35] hover:bg-[#FBE8E8] disabled:opacity-50">
+                          <Trash2 size={14} aria-hidden="true" />
+                          <span>ลบรูป</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <input
+                      type="text"
+                      value={imageUrl}
+                      onChange={(e) => {
+                        setSelectedImage(null);
+                        setImageUrl(e.target.value);
+                        setImageUploadError(null);
+                      }}
+                      disabled={isPending}
+                      placeholder="หรือวางลิงก์รูปภาพ (https://...)"
+                      className={`${INPUT_BASE} py-1.5 text-xs`}
+                    />
+                    <p className="text-[11px] text-[#5F554F]">
+                      {selectedImage ? selectedImage.file.name + " · จะอัปโหลดเมื่อบันทึกสินค้า" : "รองรับ JPG, PNG, WebP, GIF ขนาดไม่เกิน 2 MB"}
+                    </p>
+                    {imageUploadError && (
+                      <p role="alert" className="text-xs font-medium text-[#A32F35]">
+                        {imageUploadError}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="product-variant-input"
+                  className="mb-1 block text-xs font-semibold text-[#30241F]">
+                  กลุ่มตัวเลือก (ไม่บังคับ)
                 </label>
                 <input
+                  id="product-variant-input"
                   type="text"
                   value={variantGroup}
                   onChange={(e) => setVariantGroup(e.target.value)}
                   disabled={isPending}
                   placeholder="e.g. Pandan Chiffon"
-                  className="w-full border rounded-lg px-3 py-2"
+                  className={INPUT_BASE}
                 />
               </div>
 
               {formMode === "create" && (
                 <div>
-                  <label className="block text-sm font-medium mb-1">
-                    Opening Stock
+                  <label
+                    htmlFor="product-opening-stock-input"
+                    className="mb-1 block text-xs font-semibold text-[#30241F]">
+                    สต็อกเริ่มต้น
                   </label>
                   <input
+                    id="product-opening-stock-input"
                     type="number"
                     min={0}
                     step={1}
@@ -1125,30 +1921,35 @@ export default function ProductsClient({
                     value={openingStock}
                     onChange={(e) => setOpeningStock(e.target.value)}
                     disabled={isPending}
-                    className="w-full border rounded-lg px-3 py-2"
+                    className={`${INPUT_BASE} tabular-nums`}
                   />
                 </div>
               )}
 
               {formMode === "edit" && (
-                <p className="text-xs text-gray-500">
-                  Stock quantity cannot be edited directly here. Use the
-                  &ldquo;Stock&rdquo; action to record audited stock movements.
+                <p className="rounded-[10px] bg-[#FAF8F6] px-3 py-2 text-xs text-[#5F554F]">
+                  ไม่สามารถแก้ไขจำนวนสต็อกโดยตรงได้ที่นี่ กรุณาใช้ปุ่ม
+                  &ldquo;ปรับสต็อก / ประวัติ&rdquo; เพื่อบันทึกการเคลื่อนไหวสต็อก
                 </p>
               )}
 
-              <div className="flex justify-end gap-3 pt-2">
+              <div className="flex justify-end gap-2.5 pt-2">
                 <button
                   type="button"
-                  onClick={() => setFormMode("closed")}
-                  className="px-4 py-2 rounded-lg border cursor-pointer">
-                  Cancel
+                  disabled={isPending}
+                  onClick={() => {
+                    setSelectedImage(null);
+                    setFormMode("closed");
+                    setModalError(null);
+                  }}
+                  className={`${CONTROL_BASE} cursor-pointer px-4 font-medium hover:bg-[#F8F6F3]`}>
+                  ยกเลิก
                 </button>
                 <button
                   type="submit"
                   disabled={isPending}
-                  className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium cursor-pointer disabled:opacity-50">
-                  {isPending ? "Saving..." : "Save"}
+                  className="inline-flex h-10 cursor-pointer items-center justify-center rounded-[10px] bg-[#793E25] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#65321E] disabled:opacity-50">
+                  {isPending ? "กำลังบันทึก..." : "บันทึก"}
                 </button>
               </div>
             </form>
@@ -1158,56 +1959,95 @@ export default function ProductsClient({
 
       {/* Stock Adjustment & Movement History Modal */}
       {stockTarget && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6">
-            <div className="flex items-start justify-between mb-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#30241F]/45 p-4 backdrop-blur-[1px]"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setStockTarget(null);
+              setStockModalFeedback(null);
+            }
+          }}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="stock-modal-title"
+            className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-[16px] border border-[#E5DFD9] bg-white p-6 shadow-xl">
+            <div className="mb-4 flex items-start justify-between gap-3">
               <div>
-                <h2 className="text-2xl font-bold">Stock Adjustment</h2>
-                <p className="text-sm text-gray-500">
-                  {stockTarget.name} ({stockTarget.sku}) — Current Stock:{" "}
-                  <strong>{stockTarget.stockQty}</strong>
+                <h2
+                  id="stock-modal-title"
+                  className="text-xl font-bold text-[#30241F]">
+                  ปรับสต็อกและประวัติ
+                </h2>
+                <p className="mt-0.5 text-sm text-[#5F554F]">
+                  {stockTarget.name} ({stockTarget.sku}) · คงเหลือปัจจุบัน:{" "}
+                  <strong className="text-[#30241F] tabular-nums">
+                    {stockTarget.stockQty} {stockTarget.unitName}
+                  </strong>
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setStockTarget(null)}
-                className="text-gray-500 hover:text-black cursor-pointer">
-                ✕
+                aria-label="ปิดหน้าต่าง"
+                onClick={() => {
+                  setStockTarget(null);
+                  setStockModalFeedback(null);
+                }}
+                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[8px] text-[#5F554F] hover:bg-[#F5F1ED] hover:text-[#30241F]">
+                <X size={18} aria-hidden="true" />
               </button>
             </div>
 
+            {stockModalFeedback && (
+              <div
+                role={stockModalFeedback.type === "error" ? "alert" : "status"}
+                className={`mb-4 rounded-[10px] border px-3 py-2 text-xs font-medium ${
+                  stockModalFeedback.type === "success"
+                    ? "border-[#28632D]/25 bg-[#E1EDDE] text-[#1F4F23]"
+                    : "border-[#A32F35]/25 bg-[#FBE8E8] text-[#8A262B]"
+                }`}>
+                {stockModalFeedback.text}
+              </div>
+            )}
+
             <form
               onSubmit={handleAdjustStock}
-              className="space-y-3 border-b pb-5 mb-5">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              className="mb-5 space-y-3 border-b border-[#E5DFD9] pb-5">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
-                  <label className="block text-xs font-medium mb-1">
-                    Delta (+/-)
+                  <label
+                    htmlFor="stock-delta-input"
+                    className="mb-1 block text-xs font-semibold text-[#30241F]">
+                    จำนวนปรับ (+/-)
                   </label>
                   <input
+                    id="stock-delta-input"
                     type="number"
                     step={1}
                     required
                     value={deltaInput}
                     onChange={(e) => setDeltaInput(e.target.value)}
                     disabled={isPending}
-                    placeholder="e.g. 10 or -2"
-                    className="w-full border rounded-lg px-3 py-2 text-sm"
+                    placeholder="เช่น 10 หรือ -2"
+                    className={`${INPUT_BASE} tabular-nums`}
                   />
                 </div>
-                <div className="md:col-span-2">
-                  <label className="block text-xs font-medium mb-1">
-                    Reason
+                <div className="sm:col-span-2">
+                  <label
+                    htmlFor="stock-reason-input"
+                    className="mb-1 block text-xs font-semibold text-[#30241F]">
+                    เหตุผล
                   </label>
                   <input
+                    id="stock-reason-input"
                     type="text"
                     required
                     minLength={2}
                     value={reasonInput}
                     onChange={(e) => setReasonInput(e.target.value)}
                     disabled={isPending}
-                    placeholder="e.g. Morning restock / Damaged"
-                    className="w-full border rounded-lg px-3 py-2 text-sm"
+                    placeholder="เช่น เติมของตอนเช้า / สินค้าชำรุด"
+                    className={INPUT_BASE}
                   />
                 </div>
               </div>
@@ -1215,35 +2055,39 @@ export default function ProductsClient({
               <button
                 type="submit"
                 disabled={isPending}
-                className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-sm font-medium cursor-pointer disabled:opacity-50">
-                {isPending ? "Recording..." : "Record Stock Movement"}
+                className="inline-flex h-10 cursor-pointer items-center justify-center rounded-[10px] bg-[#28632D] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#1F4F23] disabled:opacity-50">
+                {isPending ? "กำลังบันทึก..." : "บันทึกการปรับสต็อก"}
               </button>
             </form>
 
             <div>
-              <h3 className="font-semibold mb-3">Recent Movements</h3>
+              <h3 className="mb-3 text-sm font-bold text-[#30241F]">
+                ความเคลื่อนไหวล่าสุด
+              </h3>
               {loadingMovements ? (
-                <p className="text-sm text-gray-500">Loading history...</p>
+                <p className="text-sm text-[#5F554F]">กำลังโหลดประวัติ...</p>
               ) : movements.length === 0 ? (
-                <p className="text-sm text-gray-500">
-                  No stock movements recorded yet.
+                <p className="text-sm text-[#5F554F]">
+                  ยังไม่มีประวัติการเคลื่อนไหวสต็อก
                 </p>
               ) : (
                 <ul className="space-y-2 text-sm">
                   {movements.map((mv) => (
                     <li
                       key={mv.id}
-                      className="flex items-center justify-between border rounded-lg px-3 py-2">
-                      <div>
-                        <p className="font-medium">{mv.reason}</p>
-                        <p className="text-xs text-gray-500">
-                          by {mv.actorUsername} ·{" "}
+                      className="flex items-center justify-between gap-3 rounded-[10px] border border-[#E5DFD9] bg-[#FAF8F6] px-3.5 py-2.5">
+                      <div className="min-w-0">
+                        <p className="truncate font-medium text-[#30241F]">
+                          {mv.reason}
+                        </p>
+                        <p className="text-xs text-[#5F554F]">
+                          โดย {mv.actorUsername} ·{" "}
                           {formatTimestamp(mv.createdAt)}
                         </p>
                       </div>
                       <span
-                        className={`font-bold ${
-                          mv.delta > 0 ? "text-green-600" : "text-red-600"
+                        className={`shrink-0 font-bold tabular-nums ${
+                          mv.delta > 0 ? "text-[#28632D]" : "text-[#A32F35]"
                         }`}>
                         {mv.delta > 0 ? `+${mv.delta}` : mv.delta}
                       </span>

@@ -22,6 +22,7 @@ export async function createProductAction(input: {
   unitName?: string;
   variantGroup?: string | null;
   lowStockThreshold?: number;
+  imageUrl?: string | null;
 }): Promise<ActionResult<ProductDTO>> {
   try {
     const session = await requireActionPermission("products:manage");
@@ -44,12 +45,14 @@ export async function updateProductAction(input: {
   unitName?: string;
   variantGroup?: string | null;
   lowStockThreshold?: number;
+  imageUrl?: string | null;
 }): Promise<ActionResult<ProductDTO>> {
   try {
     const session = await requireActionPermission("products:manage");
     const updated = await updateProduct(db, session.user, input);
     revalidatePath("/products");
     revalidatePath("/pos");
+    revalidatePath("/dashboard");
     return { ok: true, data: updated };
   } catch (err) {
     return toActionError(err);

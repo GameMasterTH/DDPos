@@ -26,6 +26,7 @@ export interface ProductDTO {
   unitName: string;
   variantGroup: string | null;
   lowStockThreshold: number;
+  imageUrl?: string | null;
   isBundle?: boolean;
   active: boolean;
   createdAt: Date;
@@ -57,6 +58,7 @@ const PRODUCT_SELECT = {
   unitName: true,
   variantGroup: true,
   lowStockThreshold: true,
+  imageUrl: true,
   isBundle: true,
   active: true,
   createdAt: true,
@@ -291,6 +293,7 @@ export async function createProduct(
           unitName: input.unitName,
           variantGroup: input.variantGroup ?? null,
           lowStockThreshold: input.lowStockThreshold,
+          imageUrl: input.imageUrl ?? null,
           active: true,
         },
         select: PRODUCT_SELECT,
@@ -380,6 +383,8 @@ export async function updateProduct(
               ? existing.variantGroup
               : input.variantGroup,
           lowStockThreshold: input.lowStockThreshold,
+          imageUrl:
+            input.imageUrl === undefined ? existing.imageUrl : input.imageUrl,
         },
         select: PRODUCT_SELECT,
       });

@@ -102,6 +102,7 @@ model Product {
   unitName          String   @default("pcs")
   variantGroup      String?
   lowStockThreshold Int      @default(5)
+  imageUrl          String?
   isBundle          Boolean  @default(false)
   active            Boolean  @default(true)
   createdAt         DateTime @default(now())

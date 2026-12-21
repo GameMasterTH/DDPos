@@ -63,6 +63,11 @@ Remove-Item Env:PGPASSWORD
 
 ### Restore Verification (Into a Separate Target Database)
 
+Product images uploaded through Products are stored under `data/uploads/products`.
+The database dump contains their URLs. Include the upload directory in the same
+backup and restore it to the same relative path in the verification environment.
+Keep both copies while checking that uploaded images open for a signed-in user.
+
 ```powershell
 $env:PGPASSWORD = "<migrator-password>"
 & 'C:\Program Files\PostgreSQL\18\bin\pg_restore.exe' `
