@@ -84,33 +84,38 @@ test("healthcheck, manager setup, cashier RBAC, atomic POS checkout, persistence
   await expect(page).toHaveURL(/\/dashboard$/);
 
   // 4. Manager adds a product in /products
-  await page.getByRole("link", { name: "Products" }).click();
+  await page.getByRole("button", { name: "สินค้า", exact: true }).click();
+  await page.getByRole("link", { name: "รายการสินค้า" }).click();
   await expect(page).toHaveURL(/\/products$/);
   await page.getByRole("tab", { name: "หมวดหมู่" }).click();
-  await page.getByRole("button", { name: "+ เพิ่มหมวดหมู่" }).click();
+  await page.getByRole("button", { name: "เพิ่มหมวดหมู่" }).click();
   await page.locator("#category-name").fill("Cake");
-  await page.getByRole("button", { name: "สร้าง", exact: true }).click();
+  await page.locator("#category-description").fill("Fresh cakes");
+  await page.getByRole("dialog").getByText("สีชมพู", { exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "สร้าง" }).click();
+  await expect(page.getByRole("cell", { name: "Cake", exact: true })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "สีชมพู" })).toBeVisible();
   await page.getByRole("tab", { name: "สินค้า", exact: true }).click();
-  await page.getByRole("button", { name: "+ เพิ่มสินค้า" }).click();
+  await page.locator("main header").getByRole("button", { name: "เพิ่มสินค้า" }).click();
   await page.getByPlaceholder("e.g. MC-001").fill("MC-E2E-1");
   await page.getByPlaceholder("e.g. Chiffon Cake Pandan").fill("E2E Pandan Cake");
-  await page.getByRole("combobox", { name: "หมวดหมู่" }).selectOption({ label: "Cake" });
+  await page.locator("#product-category-input").selectOption({ label: "Cake" });
   await page.getByPlaceholder("e.g. 165.00").fill("150.00");
   await page.locator('input[type="number"]').last().fill("5");
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "บันทึก" }).click();
   await expect(
-    page.getByRole("cell", { name: "E2E Pandan Cake" }),
+    page.getByRole("cell", { name: "E2E Pandan Cake", exact: true }),
   ).toBeVisible();
 
   // 5. Manager creates a Cashier account in /settings, then signs out
-  await page.getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("link", { name: "ตั้งค่าร้าน" }).click();
   await expect(page).toHaveURL(/\/settings$/);
   await page.getByPlaceholder("Username (min 3 chars)").fill("e2e_cashier");
   await page.getByPlaceholder("Password (min 8 chars)").fill("CashierPass123!");
   await page.getByRole("button", { name: "+ Create User" }).click();
   await expect(page.getByText('Created cashier account "e2e_cashier".')).toBeVisible();
 
-  await page.getByRole("button", { name: "Sign Out" }).click();
+  await page.getByRole("button", { name: "ออกจากระบบ" }).click();
   await expect(page).toHaveURL(/\/login$/);
 
   // 6. Cashier logs in -> lands on /pos and sees the product created by Manager
@@ -127,18 +132,19 @@ test("healthcheck, manager setup, cashier RBAC, atomic POS checkout, persistence
   await expect(page).toHaveURL(/\/pos$/);
 
   // 7b. Cashier opens a shift in /shifts before checkout
-  await page.getByRole("link", { name: "Shifts" }).click();
+  await page.getByRole("link", { name: "กะแคชเชียร์" }).click();
   await expect(page).toHaveURL(/\/shifts$/);
   await page.getByLabel(/Starting Cash/i).fill("1000");
   await page.getByRole("button", { name: "Open Shift" }).click();
   await expect(page.getByText("OPEN").first()).toBeVisible();
-  await page.getByRole("link", { name: "POS" }).click();
+  await page.getByRole("link", { name: "หน้าขาย (POS)" }).click();
   await expect(page).toHaveURL(/\/pos$/);
 
   // 8. Cashier adds product, enters cash received ฿200, and checks out
   await page.getByText("E2E Pandan Cake").click();
-  await page.getByLabel("Cash Received (THB ฿)").fill("200");
-  await page.getByRole("button", { name: "Checkout" }).click();
+  await page.getByRole("button", { name: "ชำระเงิน (Checkout)" }).click();
+  await page.getByLabel("รับเงินสด (บาท ฿)").fill("200");
+  await page.getByRole("button", { name: /ยืนยันการชำระเงิน/ }).click();
 
   const receipt = page.locator("#receipt");
   await expect(receipt).toBeVisible();
@@ -149,7 +155,7 @@ test("healthcheck, manager setup, cashier RBAC, atomic POS checkout, persistence
   await receipt.getByRole("button", { name: "Close" }).click();
 
   // 9. Navigate to /transactions, reload page, and reprint immutable receipt
-  await page.getByRole("link", { name: "Transactions" }).click();
+  await page.getByRole("link", { name: "ประวัติการขาย" }).click();
   await expect(page).toHaveURL(/\/transactions$/);
   await page.reload();
   await expect(
@@ -232,7 +238,7 @@ test("POS category chips, Enter SKU lookup, low-stock guard, clear cart confirm,
   await expect(page).toHaveURL(/\/pos$/);
 
   // 2. Verify low-stock badge is visible
-  await expect(page.getByText("Low: 3")).toBeVisible();
+  await expect(page.getByText("ใกล้หมด 3 ชิ้น")).toBeVisible();
 
   // 3. Category chip filtering
   await page.getByRole("button", { name: "Brownies" }).click();
@@ -243,7 +249,7 @@ test("POS category chips, Enter SKU lookup, low-stock guard, clear cart confirm,
     page.getByRole("heading", { name: "Low Stock Pandan Cake" }),
   ).toHaveCount(0);
 
-  await page.getByRole("button", { name: "All" }).click();
+  await page.getByRole("button", { name: "ทั้งหมด" }).click();
   await expect(
     page.getByRole("heading", { name: "Low Stock Pandan Cake" }),
   ).toBeVisible();
@@ -252,47 +258,45 @@ test("POS category chips, Enter SKU lookup, low-stock guard, clear cart confirm,
   ).toBeVisible();
 
   // 4. Enter SKU lookup 4 times on stock=3 item -> stops at 3 and alerts on 4th
-  const searchInput = page.getByPlaceholder(
-    "Search name, category, or enter SKU...",
-  );
+  const searchInput = page.getByPlaceholder("ค้นหาสินค้า...");
   for (let i = 0; i < 3; i++) {
     await searchInput.fill("MC-CAKE-LOW");
     await searchInput.press("Enter");
     await expect(searchInput).toHaveValue("");
   }
-  await expect(page.getByText("Total Item").locator("..")).toContainText("3");
+  await expect(page.getByText("ตะกร้าสินค้า (3)")).toBeVisible();
 
   const posAlert = page.locator('[role="alert"]:not(#__next-route-announcer__)');
   await searchInput.fill("MC-CAKE-LOW");
   await searchInput.press("Enter");
-  await expect(posAlert).toContainText("only 3 in stock");
-  await expect(page.getByText("Total Item").locator("..")).toContainText("3");
+  await expect(posAlert).toContainText("คงเหลือในสต็อก 3 ชิ้น");
+  await expect(page.getByText("ตะกร้าสินค้า (3)")).toBeVisible();
 
   // 5. Enter inactive SKU -> error shown, cart unchanged
   await searchInput.fill("MC-INACT");
   await searchInput.press("Enter");
   await expect(posAlert).toBeVisible();
-  await expect(page.getByText("Cart (1)")).toBeVisible();
-  await expect(page.getByText("Total Item").locator("..")).toContainText("3");
+  await expect(page.getByText("ตะกร้าสินค้า (3)")).toBeVisible();
 
   // 6. Clear Cart confirmation modal: Cancel keeps cart, Confirm Clear empties it
-  await page.getByRole("button", { name: "Clear Cart" }).click();
+  await page.getByRole("button", { name: "ล้างตะกร้า" }).click();
   const confirmDialog = page.getByRole("dialog");
   await expect(confirmDialog).toBeVisible();
-  await confirmDialog.getByRole("button", { name: "Cancel" }).click();
+  await confirmDialog.getByRole("button", { name: "ยกเลิก" }).click();
   await expect(confirmDialog).toHaveCount(0);
-  await expect(page.getByText("Cart (1)")).toBeVisible();
+  await expect(page.getByText("ตะกร้าสินค้า (3)")).toBeVisible();
 
-  await page.getByRole("button", { name: "Clear Cart" }).click();
+  await page.getByRole("button", { name: "ล้างตะกร้า" }).click();
   await expect(confirmDialog).toBeVisible();
-  await confirmDialog.getByRole("button", { name: "Confirm Clear" }).click();
-  await expect(page.getByText("Cart (0)")).toBeVisible();
-  await expect(page.getByText("No items selected")).toBeVisible();
+  await confirmDialog.getByRole("button", { name: "ยืนยันล้างตะกร้า" }).click();
+  await expect(page.getByText("ตะกร้าสินค้า (0)")).toBeVisible();
+  await expect(page.getByText("ยังไม่มีสินค้าในตะกร้า")).toBeVisible();
 
   // 7. Live PRICE_CHANGED recovery (reset search filter left by invalid SKU lookup)
-  await page.getByRole("button", { name: "Reset Filters" }).click();
+  await page.getByRole("button", { name: "ล้างตัวกรอง" }).click();
   await page.getByText("Low Stock Pandan Cake").click();
-  await page.getByLabel("Cash Received (THB ฿)").fill("200");
+  await page.getByRole("button", { name: "ชำระเงิน (Checkout)" }).click();
+  await page.getByLabel("รับเงินสด (บาท ฿)").fill("200");
 
   const priceHandle = createCliDb(TEST_DB_URL);
   try {
@@ -304,16 +308,16 @@ test("POS category chips, Enter SKU lookup, low-stock guard, clear cart confirm,
     await priceHandle.close();
   }
 
-  await page.getByRole("button", { name: "Checkout" }).click();
-  await expect(posAlert).toContainText(
-    "Prices or stock were refreshed.",
+  await page.getByRole("button", { name: /ยืนยันการชำระเงิน/ }).click();
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText(
+    "ราคาหรือสต็อกสินค้ามีการเปลี่ยนแปลง",
   );
   await expect(
-    page.getByText("Total", { exact: true }).locator(".."),
+    page.getByText("ยอดสุทธิที่ต้องชำระ", { exact: true }).locator(".."),
   ).toContainText("฿175.00");
 
   // Retry Checkout with refreshed price (฿200 >= ฿175 -> ฿25 change)
-  await page.getByRole("button", { name: "Checkout" }).click();
+  await page.getByRole("button", { name: /ยืนยันการชำระเงิน/ }).click();
   const receipt = page.locator("#receipt");
   await expect(receipt).toBeVisible();
   await expect(receipt).toContainText("฿175.00");
@@ -357,7 +361,7 @@ test("cashier shift lifecycle: open shift, cash in, POS sale, and close shift wi
   await expect(page).toHaveURL(/\/pos$/);
 
   // 2. Navigate to /shifts and open a shift with starting cash 1000.00
-  await page.getByRole("link", { name: "Shifts" }).click();
+  await page.getByRole("link", { name: "กะแคชเชียร์" }).click();
   await expect(page).toHaveURL(/\/shifts$/);
   await page.getByLabel(/Starting Cash/i).fill("1000.00");
   await page.getByRole("button", { name: "Open Shift" }).click();
@@ -374,18 +378,19 @@ test("cashier shift lifecycle: open shift, cash in, POS sale, and close shift wi
   await expect(page.getByText("Change coins")).toBeVisible();
 
   // 4. Complete a POS sale for 150.00
-  await page.getByRole("link", { name: "POS" }).click();
+  await page.getByRole("link", { name: "หน้าขาย (POS)" }).click();
   await expect(page).toHaveURL(/\/pos$/);
   await page.getByText("Shift Reconciliation Cake").click();
-  await page.getByLabel("Cash Received (THB ฿)").fill("150");
-  await page.getByRole("button", { name: "Checkout" }).click();
+  await page.getByRole("button", { name: "ชำระเงิน (Checkout)" }).click();
+  await page.getByLabel("รับเงินสด (บาท ฿)").fill("150");
+  await page.getByRole("button", { name: /ยืนยันการชำระเงิน/ }).click();
   const receipt = page.locator("#receipt");
   await expect(receipt).toBeVisible();
   await expect(receipt).toContainText("฿150.00");
   await receipt.getByRole("button", { name: "Close" }).click();
 
   // 5. Return to /shifts, verify Expected Cash is ฿1,350.00, and close shift
-  await page.getByRole("link", { name: "Shifts" }).click();
+  await page.getByRole("link", { name: "กะแคชเชียร์" }).click();
   await expect(page).toHaveURL(/\/shifts$/);
   await expect(page.getByText("฿1,350.00").first()).toBeVisible();
 
@@ -398,4 +403,88 @@ test("cashier shift lifecycle: open shift, cash in, POS sale, and close shift wi
   // 6. Verify shift is CLOSED with difference ฿0.00
   await expect(page.getByText("CLOSED").first()).toBeVisible();
   await expect(page.getByText("฿0.00").first()).toBeVisible();
+});
+
+test("category table scroll, rename, deactivation and product edit retention", async ({ page }, testInfo) => {
+  const handle = createCliDb(TEST_DB_URL);
+  let categoryId: string;
+  try {
+    const parent = await handle.prisma.category.create({ data: { name: "เบเกอรี่", color: "amber" } });
+    const child = await handle.prisma.category.create({
+      data: { name: "เค้ก", parentId: parent.id, color: "pink" },
+    });
+    categoryId = child.id;
+    await handle.prisma.product.create({
+      data: { name: "ชิฟฟอน", categoryId, sku: "CAKE-1", priceMinor: 5000 },
+    });
+    await handle.prisma.category.createMany({
+      data: Array.from({ length: 18 }, (_, i) => ({ name: "หมวดทดสอบ " + (i + 1) })),
+    });
+  } finally {
+    await handle.close();
+  }
+
+  await page.setViewportSize({ width: 1440, height: 760 });
+  await page.goto("/login");
+  await page.getByLabel("Username").fill("e2e_manager");
+  await page.getByLabel("Password").fill("ManagerPass123!");
+  await page.getByRole("button", { name: "Sign In" }).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await page.goto("/products");
+  const tab = page.getByRole("tab", { name: "หมวดหมู่" });
+  await tab.click();
+  const panel = page.getByRole("tabpanel");
+  const header = panel.locator("th").first();
+  await expect(header).toBeVisible();
+  const scroll = await header.evaluate((th) => {
+    const top = th.getBoundingClientRect().top;
+    let container = th.parentElement!;
+    while (container && !/auto|scroll/.test(getComputedStyle(container).overflowY)) {
+      container = container.parentElement!;
+    }
+    container.scrollTop = 250;
+    const main = document.querySelector("main")!;
+    return {
+      scrolled: container.scrollTop,
+      moved: Math.abs(th.getBoundingClientRect().top - top),
+      overflow: Math.max(main.scrollHeight - main.clientHeight, document.documentElement.scrollHeight - innerHeight),
+    };
+  });
+  expect(scroll.scrolled).toBeGreaterThan(0);
+  expect(scroll.moved).toBeLessThan(2);
+  expect(scroll.overflow).toBeLessThanOrEqual(1);
+  await panel.locator("input").first().fill("เค้ก");
+  const row = panel.getByRole("row").filter({ hasText: "เค้ก" });
+  await expect(row).toContainText("เบเกอรี่");
+  await page.locator("main").screenshot({ path: testInfo.outputPath("category-table.png") });
+  await row.getByRole("button", { name: /แก้ไข/ }).click();
+  await page.locator("#category-name").fill("เค้กผลไม้");
+  await page.getByRole("dialog").getByRole("button", { name: "บันทึก" }).click();
+  await expect(row).toContainText("เค้กผลไม้");
+  await row.getByRole("button", { name: /ปิดใช้งาน/ }).click();
+  await expect(row).toHaveCount(0);
+  await panel.getByRole("button", { name: /แสดง.*ปิดใช้งาน/ }).click();
+  await expect(row).toContainText("ปิดใช้งาน");
+
+  await page.getByRole("tab", { name: "สินค้า", exact: true }).click();
+  await expect(page.getByRole("cell", { name: "เค้กผลไม้" })).toBeVisible();
+  await page.getByRole("button", { name: "แก้ไข ชิฟฟอน" }).click();
+  await expect(page.locator("#product-category-input")).toHaveValue(categoryId);
+  await page.getByRole("button", { name: "ปิดหน้าต่าง" }).click();
+  await page.locator("main header").getByRole("button", { name: "เพิ่มสินค้า" }).click();
+  await expect(page.locator("#product-category-input option").filter({ hasText: "เค้กผลไม้" })).toHaveCount(0);
+  await page.getByRole("button", { name: "ปิดหน้าต่าง" }).click();
+  await tab.click();
+  await panel.getByRole("button", { name: /แสดง.*ปิดใช้งาน/ }).click();
+  await row.getByRole("button", { name: /เปิดใช้งาน/ }).click();
+  await expect(row).toContainText("ใช้งานอยู่");
+  await page.getByRole("button", { name: "เพิ่มหมวดหมู่" }).click();
+  await expect(page.locator("#category-name")).toBeFocused();
+  await page.screenshot({ path: testInfo.outputPath("category-modal.png") });
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(panel).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(1);
+  await page.getByRole("button", { name: "เพิ่มหมวดหมู่" }).click();
+  await expect(page.getByRole("dialog").getByRole("button", { name: "สร้าง" })).toBeInViewport();
 });
