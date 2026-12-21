@@ -118,19 +118,20 @@ describe("POS immutable receipt regression", () => {
     fireEvent.click(pandanCard);
     fireEvent.click(vanillaCard);
 
-    fireEvent.change(getByLabelText("Cash Received (THB ฿)"), {
+    fireEvent.click(getByRole("button", { name: "ชำระเงิน (Checkout)" }));
+    fireEvent.change(getByLabelText("รับเงินสด (บาท ฿)"), {
       target: { value: "600" },
     });
 
-    fireEvent.click(getByRole("button", { name: "Checkout" }));
+    fireEvent.click(getByRole("button", { name: /ยืนยันการชำระเงิน/ }));
 
     await waitFor(() => {
       expect(container.querySelector("#receipt")).not.toBeNull();
     });
 
     expect(mockCheckout).toHaveBeenCalledTimes(1);
-    expect(getByText("Cart (0)")).toBeTruthy();
-    expect(getByText("No items selected")).toBeTruthy();
+    expect(getByText("ตะกร้าสินค้า (0)")).toBeTruthy();
+    expect(getByText("ยังไม่มีสินค้าในตะกร้า")).toBeTruthy();
 
     const receiptEl = container.querySelector("#receipt") as HTMLElement;
     const receipt = within(receiptEl);
