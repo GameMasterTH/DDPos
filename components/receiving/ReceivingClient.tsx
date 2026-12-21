@@ -1,13 +1,9 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import {
-  DEFAULT_LOCALE,
-  DEFAULT_TIMEZONE,
-  formatThb,
-  parseBahtToMinor,
-} from "@/lib/currency";
+import { Archive, ArchiveRestore, ClipboardList, PackagePlus, Plus, Search, Truck, TriangleAlert, X } from "lucide-react";
+import { DEFAULT_LOCALE, DEFAULT_TIMEZONE, formatThb, parseBahtToMinor } from "@/lib/currency";
 import {
   cancelStockReceiptAction,
   createStockReceiptDraftAction,
@@ -15,806 +11,385 @@ import {
   postStockReceiptAction,
   setSupplierActiveAction,
 } from "@/modules/suppliers/actions";
-import type {
-  LowStockProductDTO,
-  StockReceiptDTO,
-  SupplierDTO,
-} from "@/modules/suppliers/service";
-
-interface ProductOption {
-  id: string;
-  sku: string;
-  name: string;
-  category: string;
-  priceMinor: number;
-  stockQty: number;
-}
+import type { LowStockProductDTO, StockReceiptDTO, SupplierDTO } from "@/modules/suppliers/service";
 
 interface ReceivingClientProps {
   suppliers: SupplierDTO[];
   receipts: StockReceiptDTO[];
   lowStockProducts: LowStockProductDTO[];
-  products: ProductOption[];
+  products: { id: string; sku: string; name: string; stockQty: number; isBundle?: boolean }[];
 }
 
 interface DraftLine {
-  key: string;
+  key: number;
   productId: string;
   qty: string;
-  unitCostBaht: string;
+  cost: string;
 }
 
-function makeLine(key: string): DraftLine {
-  return { key, productId: "", qty: "1", unitCostBaht: "" };
+const tabs = [
+  { id: "receipts", label: "เอกสารรับสินค้า", Icon: ClipboardList },
+  { id: "suppliers", label: "ผู้จำหน่าย", Icon: Truck },
+  { id: "low-stock", label: "สินค้าใกล้หมด", Icon: TriangleAlert },
+] as const;
+type Tab = typeof tabs[number]["id"];
+const receiptStatus = {
+  DRAFT: { label: "ฉบับร่าง", color: "bg-[#FFF1DF] text-[#99500F]" },
+  RECEIVED: { label: "รับเข้าแล้ว", color: "bg-[#E1EDDE] text-[#28632D]" },
+  CANCELLED: { label: "ยกเลิกแล้ว", color: "bg-[#F1ECE7] text-[#5F554F]" },
+};
+
+const control = "h-10 w-full min-w-0 rounded-[10px] border border-[#E5DFD9] bg-white px-3 text-sm text-[#30241F] focus-visible:outline-2 focus-visible:outline-[#793E25] disabled:opacity-50";
+const button = "inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-[10px] px-3.5 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#793E25] disabled:cursor-not-allowed disabled:opacity-50";
+const primary = button + " bg-[#793E25] text-white hover:bg-[#65321E]";
+const secondary = button + " border border-[#E5DFD9] bg-white text-[#30241F] hover:bg-[#F8F6F3]";
+const rowClass = "hover:bg-[#FAF8F6] [&>td]:border-b [&>td]:border-[#EFEAE5] [&>td]:px-4 [&>td]:py-3";
+const fieldClass = "flex min-w-0 flex-col gap-1.5 text-sm font-medium";
+
+function dateLabel(value: string) {
+  return new Date(value).toLocaleString(DEFAULT_LOCALE, { timeZone: DEFAULT_TIMEZONE });
 }
 
-function formatTimestamp(date: string | null): string {
-  if (!date) return "—";
-  return new Date(date).toLocaleString(DEFAULT_LOCALE, {
-    timeZone: DEFAULT_TIMEZONE,
-  });
+function matches(query: string, ...values: string[]) {
+  return values.some(value => value.normalize("NFC").toLowerCase().includes(query));
 }
 
-function statusBadgeClass(status: StockReceiptDTO["status"]): string {
-  if (status === "RECEIVED") {
-    return "bg-green-100 text-green-800";
-  }
-  if (status === "CANCELLED") {
-    return "bg-gray-200 text-gray-600";
-  }
-  return "bg-amber-100 text-amber-800";
-}
-
-export default function ReceivingClient({
-  suppliers,
-  receipts,
-  lowStockProducts,
-  products,
-}: ReceivingClientProps) {
-  const router = useRouter();
-  const [isPending, startTransition] = useTransition();
-  const [feedback, setFeedback] = useState<{
-    type: "success" | "error";
-    text: string;
-  } | null>(null);
-
-  // Draft receipt form state
-  const requestIdRef = useRef<string | null>(null);
-  const lineCounterRef = useRef(1);
-  const [receiptNo, setReceiptNo] = useState("");
-  const [supplierId, setSupplierId] = useState("");
-  const [receiptNote, setReceiptNote] = useState("");
-  const [lines, setLines] = useState<DraftLine[]>([makeLine("line-1")]);
-
-  // Add supplier form state
-  const [supplierName, setSupplierName] = useState("");
-  const [contactName, setContactName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [supplierNote, setSupplierNote] = useState("");
-
-  const activeSuppliers = suppliers.filter((s) => s.active);
-  const draftCount = receipts.filter((r) => r.status === "DRAFT").length;
-
-  const updateLine = (
-    key: string,
-    field: "productId" | "qty" | "unitCostBaht",
-    value: string,
-  ) => {
-    setLines((prev) =>
-      prev.map((line) => (line.key === key ? { ...line, [field]: value } : line)),
-    );
-  };
-
-  const addLine = () => {
-    lineCounterRef.current += 1;
-    setLines((prev) => [...prev, makeLine(`line-${lineCounterRef.current}`)]);
-  };
-
-  const removeLine = (key: string) => {
-    setLines((prev) => (prev.length > 1 ? prev.filter((l) => l.key !== key) : prev));
-  };
-
-  const handleCreateDraft = (e: React.FormEvent) => {
-    e.preventDefault();
-    setFeedback(null);
-
-    const trimmedReceiptNo = receiptNo.trim();
-    if (!trimmedReceiptNo) {
-      setFeedback({ type: "error", text: "Receipt No is required." });
-      return;
-    }
-
-    const parsedItems: {
-      productId: string;
-      qty: number;
-      unitCostMinor?: number;
-    }[] = [];
-
-    for (const line of lines) {
-      if (!line.productId) {
-        setFeedback({
-          type: "error",
-          text: "Please select a product for every line item.",
-        });
-        return;
-      }
-
-      const qty = Number.parseInt(line.qty, 10);
-      if (!Number.isInteger(qty) || qty <= 0) {
-        setFeedback({
-          type: "error",
-          text: "Line item quantity must be a positive whole number.",
-        });
-        return;
-      }
-
-      const trimmedCost = line.unitCostBaht.trim();
-      let unitCostMinor: number | undefined;
-      if (trimmedCost !== "") {
-        const parsedCost = parseBahtToMinor(trimmedCost);
-        if (parsedCost === null) {
-          setFeedback({
-            type: "error",
-            text: "Unit cost must be a valid THB amount (e.g. 45 or 45.50).",
-          });
-          return;
-        }
-        unitCostMinor = parsedCost;
-      }
-
-      parsedItems.push({
-        productId: line.productId,
-        qty,
-        ...(unitCostMinor !== undefined ? { unitCostMinor } : {}),
-      });
-    }
-
-    if (!requestIdRef.current) {
-      requestIdRef.current = crypto.randomUUID();
-    }
-    const requestId = requestIdRef.current;
-
-    startTransition(async () => {
-      const res = await createStockReceiptDraftAction({
-        requestId,
-        receiptNo: trimmedReceiptNo,
-        ...(supplierId ? { supplierId } : {}),
-        ...(receiptNote.trim() ? { note: receiptNote.trim() } : {}),
-        items: parsedItems,
-      });
-
-      if (!res.ok) {
-        setFeedback({ type: "error", text: res.message });
-        return;
-      }
-
-      requestIdRef.current = null;
-      lineCounterRef.current += 1;
-      setReceiptNo("");
-      setSupplierId("");
-      setReceiptNote("");
-      setLines([makeLine(`line-${lineCounterRef.current}`)]);
-      setFeedback({
-        type: "success",
-        text: `Created draft stock receipt "${res.data.receiptNo}".`,
-      });
-      router.refresh();
-    });
-  };
-
-  const handlePostReceipt = (receipt: StockReceiptDTO) => {
-    setFeedback(null);
-    startTransition(async () => {
-      const res = await postStockReceiptAction(receipt.id);
-      if (!res.ok) {
-        setFeedback({ type: "error", text: res.message });
-        return;
-      }
-      setFeedback({
-        type: "success",
-        text: `Posted stock receipt "${res.data.receiptNo}". Inventory has been updated.`,
-      });
-      router.refresh();
-    });
-  };
-
-  const handleCancelDraft = (receipt: StockReceiptDTO) => {
-    setFeedback(null);
-    startTransition(async () => {
-      const res = await cancelStockReceiptAction(receipt.id);
-      if (!res.ok) {
-        setFeedback({ type: "error", text: res.message });
-        return;
-      }
-      setFeedback({
-        type: "success",
-        text: `Cancelled draft stock receipt "${res.data.receiptNo}".`,
-      });
-      router.refresh();
-    });
-  };
-
-  const handleCreateSupplier = (e: React.FormEvent) => {
-    e.preventDefault();
-    setFeedback(null);
-
-    const trimmedName = supplierName.trim();
-    if (!trimmedName) {
-      setFeedback({ type: "error", text: "Supplier name is required." });
-      return;
-    }
-
-    startTransition(async () => {
-      const res = await createSupplierAction({
-        name: trimmedName,
-        ...(contactName.trim() ? { contactName: contactName.trim() } : {}),
-        ...(phone.trim() ? { phone: phone.trim() } : {}),
-        ...(supplierNote.trim() ? { note: supplierNote.trim() } : {}),
-      });
-
-      if (!res.ok) {
-        setFeedback({ type: "error", text: res.message });
-        return;
-      }
-
-      setSupplierName("");
-      setContactName("");
-      setPhone("");
-      setSupplierNote("");
-      setFeedback({
-        type: "success",
-        text: `Added supplier "${res.data.name}".`,
-      });
-      router.refresh();
-    });
-  };
-
-  const handleToggleSupplierActive = (supplier: SupplierDTO) => {
-    setFeedback(null);
-    startTransition(async () => {
-      const res = await setSupplierActiveAction({
-        id: supplier.id,
-        active: !supplier.active,
-      });
-      if (!res.ok) {
-        setFeedback({ type: "error", text: res.message });
-        return;
-      }
-      setFeedback({
-        type: "success",
-        text: `${res.data.name} is now ${res.data.active ? "active" : "inactive"}.`,
-      });
-      router.refresh();
-    });
-  };
-
+function ReceivingTable({ label, columns, count, total, children }: {
+  label: string; columns: string[]; count: number; total: number; children: ReactNode;
+}) {
   return (
-    <div className="p-8 space-y-8">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-5xl font-bold">Receiving</h1>
-          <p className="text-gray-500 mt-2">
-            Manage suppliers, low-stock reorders, and stock receipts
-          </p>
-        </div>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[14px] border border-[#E5DFD9] bg-white">
+      <div role="region" aria-label={label} tabIndex={0}
+        className="scrollbar-subtle min-h-0 flex-1 overflow-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#793E25]">
+        <table className="w-full min-w-[650px] border-separate border-spacing-0 text-left text-sm">
+          <thead className="sticky top-0 z-10 bg-[#F5F1ED] text-[#5F554F]">
+            <tr>{columns.map(column => <th key={column} scope="col" className="border-b border-[#E5DFD9] px-4 py-3 text-xs font-semibold whitespace-nowrap">{column}</th>)}</tr>
+          </thead>
+          <tbody>{children}</tbody>
+        </table>
+        {count === 0 && <p role="status" className="p-10 text-center text-sm text-[#71665F]">
+          {total ? "ไม่พบรายการที่ตรงกับการค้นหาหรือตัวกรอง" : "ยังไม่มีรายการ"}
+        </p>}
       </div>
-
-      {feedback && (
-        <div
-          role="status"
-          className={`rounded-lg px-4 py-3 text-sm border ${
-            feedback.type === "success"
-              ? "bg-green-50 border-green-200 text-green-800"
-              : "bg-red-50 border-red-200 text-red-700"
-          }`}>
-          {feedback.text}
-        </div>
-      )}
-
-      {/* Summary Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-white rounded-xl shadow p-6 hover:shadow-lg transition-shadow">
-          <p className="text-gray-500">Low-Stock Items</p>
-          <h2 className="text-4xl font-bold mt-2 text-red-600">
-            {lowStockProducts.length}
-          </h2>
-          <p className="text-xs text-gray-400 mt-1">Stock &le; 5 units</p>
-        </div>
-
-        <div className="bg-white rounded-xl shadow p-6 hover:shadow-lg transition-shadow">
-          <p className="text-gray-500">Draft Receipts</p>
-          <h2 className="text-4xl font-bold mt-2 text-amber-600">
-            {draftCount}
-          </h2>
-          <p className="text-xs text-gray-400 mt-1">
-            {receipts.length} total receipts
-          </p>
-        </div>
-
-        <div className="bg-white rounded-xl shadow p-6 hover:shadow-lg transition-shadow">
-          <p className="text-gray-500">Active Suppliers</p>
-          <h2 className="text-4xl font-bold mt-2">{activeSuppliers.length}</h2>
-          <p className="text-xs text-gray-400 mt-1">
-            {suppliers.length} total suppliers
-          </p>
-        </div>
-      </div>
-
-      {/* 1. Low-Stock Reorder List */}
-      <section className="bg-white rounded-xl shadow overflow-hidden">
-        <div className="p-6 border-b">
-          <h2 className="text-2xl font-bold">Low-Stock Reorder List</h2>
-          <p className="text-sm text-gray-500 mt-1">
-            Active products with stock quantity at or below 5 units
-          </p>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr className="border-b">
-                <th className="text-left p-5">SKU</th>
-                <th className="text-left p-5">Name</th>
-                <th className="text-left p-5">Category</th>
-                <th className="text-left p-5">Current Stock</th>
-                <th className="text-left p-5">Retail Price</th>
-              </tr>
-            </thead>
-            <tbody>
-              {lowStockProducts.map((item) => (
-                <tr
-                  key={item.id}
-                  className="border-b hover:bg-gray-50 transition-colors">
-                  <td className="p-5 font-mono text-sm text-gray-600">
-                    {item.sku}
-                  </td>
-                  <td className="p-5 font-medium">{item.name}</td>
-                  <td className="p-5">{item.category}</td>
-                  <td className="p-5 font-bold text-red-600">{item.stockQty}</td>
-                  <td className="p-5">{formatThb(item.priceMinor)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        {lowStockProducts.length === 0 && (
-          <div className="p-8 text-center text-gray-500">
-            All active products are sufficiently stocked (above 5 units).
-          </div>
-        )}
-      </section>
-
-      {/* 2. Create Draft Stock Receipt */}
-      <section className="bg-white rounded-xl shadow p-6">
-        <div className="mb-5">
-          <h2 className="text-2xl font-bold">Create Draft Stock Receipt</h2>
-          <p className="text-sm text-gray-500 mt-1">
-            Drafts do not affect inventory until posted. Recorded unit cost is
-            for reference only and never overwrites retail price.
-          </p>
-        </div>
-
-        <form onSubmit={handleCreateDraft} className="space-y-5">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label
-                htmlFor="receipt-no"
-                className="block text-sm font-medium mb-1">
-                Receipt No
-              </label>
-              <input
-                id="receipt-no"
-                type="text"
-                required
-                value={receiptNo}
-                onChange={(e) => setReceiptNo(e.target.value)}
-                disabled={isPending}
-                placeholder="e.g. RCV-2026-001"
-                className="w-full border border-gray-300 rounded-lg px-3 py-2"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="receipt-supplier"
-                className="block text-sm font-medium mb-1">
-                Supplier (optional)
-              </label>
-              <select
-                id="receipt-supplier"
-                value={supplierId}
-                onChange={(e) => setSupplierId(e.target.value)}
-                disabled={isPending}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 bg-white">
-                <option value="">No supplier selected</option>
-                {activeSuppliers.map((supplier) => (
-                  <option key={supplier.id} value={supplier.id}>
-                    {supplier.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label
-                htmlFor="receipt-note"
-                className="block text-sm font-medium mb-1">
-                Note (optional)
-              </label>
-              <input
-                id="receipt-note"
-                type="text"
-                value={receiptNote}
-                onChange={(e) => setReceiptNote(e.target.value)}
-                disabled={isPending}
-                placeholder="e.g. Morning delivery"
-                className="w-full border border-gray-300 rounded-lg px-3 py-2"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="font-semibold">Line Items</h3>
-              <button
-                type="button"
-                onClick={addLine}
-                disabled={isPending}
-                className="text-sm text-blue-600 hover:underline cursor-pointer disabled:opacity-50">
-                + Add Line Item
-              </button>
-            </div>
-
-            {lines.map((line, idx) => (
-              <div
-                key={line.key}
-                className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end border rounded-lg p-3">
-                <div className="md:col-span-6">
-                  <label
-                    htmlFor={`line-product-${line.key}`}
-                    className="block text-xs font-medium mb-1">
-                    Product #{idx + 1}
-                  </label>
-                  <select
-                    id={`line-product-${line.key}`}
-                    required
-                    value={line.productId}
-                    onChange={(e) =>
-                      updateLine(line.key, "productId", e.target.value)
-                    }
-                    disabled={isPending}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 bg-white text-sm">
-                    <option value="">Select product...</option>
-                    {products.map((product) => (
-                      <option key={product.id} value={product.id}>
-                        {product.sku} — {product.name} (stock: {product.stockQty})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="md:col-span-2">
-                  <label
-                    htmlFor={`line-qty-${line.key}`}
-                    className="block text-xs font-medium mb-1">
-                    Qty
-                  </label>
-                  <input
-                    id={`line-qty-${line.key}`}
-                    type="number"
-                    min={1}
-                    step={1}
-                    required
-                    value={line.qty}
-                    onChange={(e) => updateLine(line.key, "qty", e.target.value)}
-                    disabled={isPending}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
-                  />
-                </div>
-
-                <div className="md:col-span-3">
-                  <label
-                    htmlFor={`line-cost-${line.key}`}
-                    className="block text-xs font-medium mb-1">
-                    Unit Cost (THB ฿, optional)
-                  </label>
-                  <input
-                    id={`line-cost-${line.key}`}
-                    type="text"
-                    inputMode="decimal"
-                    value={line.unitCostBaht}
-                    onChange={(e) =>
-                      updateLine(line.key, "unitCostBaht", e.target.value)
-                    }
-                    disabled={isPending}
-                    placeholder="Never overwrites retail price"
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
-                  />
-                </div>
-
-                <div className="md:col-span-1 flex justify-end">
-                  <button
-                    type="button"
-                    disabled={isPending || lines.length === 1}
-                    onClick={() => removeLine(line.key)}
-                    className="text-sm text-red-600 hover:underline px-2 py-2 cursor-pointer disabled:opacity-30">
-                    Remove
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              disabled={isPending}
-              className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2.5 rounded-lg font-medium shadow-sm cursor-pointer disabled:opacity-50">
-              {isPending ? "Creating..." : "Create Draft"}
-            </button>
-          </div>
-        </form>
-      </section>
-
-      {/* 3. Stock Receipt History */}
-      <section className="bg-white rounded-xl shadow overflow-hidden">
-        <div className="p-6 border-b">
-          <h2 className="text-2xl font-bold">Stock Receipt History</h2>
-          <p className="text-sm text-gray-500 mt-1">
-            Posted and cancelled receipts are read-only and immutable
-          </p>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr className="border-b">
-                <th className="text-left p-5">Receipt No</th>
-                <th className="text-left p-5">Supplier</th>
-                <th className="text-left p-5">Status</th>
-                <th className="text-left p-5">Items</th>
-                <th className="text-left p-5">Created / Posted (BKK)</th>
-                <th className="text-left p-5">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {receipts.map((receipt) => (
-                <tr
-                  key={receipt.id}
-                  className="border-b hover:bg-gray-50 transition-colors">
-                  <td className="p-5 font-mono text-sm font-medium">
-                    {receipt.receiptNo}
-                    {receipt.note && (
-                      <p className="font-sans text-xs text-gray-500 mt-1">
-                        {receipt.note}
-                      </p>
-                    )}
-                  </td>
-                  <td className="p-5">
-                    {receipt.supplierNameSnapshot || "—"}
-                  </td>
-                  <td className="p-5">
-                    <span
-                      className={`inline-block px-2.5 py-0.5 rounded text-xs font-semibold ${statusBadgeClass(
-                        receipt.status,
-                      )}`}>
-                      {receipt.status}
-                    </span>
-                  </td>
-                  <td className="p-5 text-sm">
-                    <ul className="space-y-1">
-                      {receipt.items.map((item) => (
-                        <li key={item.id}>
-                          <span className="font-medium">
-                            {item.nameSnapshot}
-                          </span>{" "}
-                          <span className="text-gray-500 font-mono text-xs">
-                            ({item.skuSnapshot})
-                          </span>{" "}
-                          &times; {item.qty}
-                          {item.unitCostMinor !== null && (
-                            <span className="text-gray-500 text-xs">
-                              {" "}
-                              @ {formatThb(item.unitCostMinor)}
-                            </span>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  </td>
-                  <td className="p-5 text-sm text-gray-600">
-                    <div>Created: {formatTimestamp(receipt.createdAt)}</div>
-                    {receipt.postedAt && (
-                      <div className="text-green-700">
-                        Posted: {formatTimestamp(receipt.postedAt)}
-                      </div>
-                    )}
-                    {receipt.cancelledAt && (
-                      <div className="text-gray-500">
-                        Cancelled: {formatTimestamp(receipt.cancelledAt)}
-                      </div>
-                    )}
-                  </td>
-                  <td className="p-5">
-                    {receipt.status === "DRAFT" ? (
-                      <div className="flex flex-wrap gap-3 text-sm">
-                        <button
-                          type="button"
-                          disabled={isPending}
-                          onClick={() => handlePostReceipt(receipt)}
-                          className="text-emerald-700 hover:underline font-medium cursor-pointer disabled:opacity-50">
-                          Post Receipt
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isPending}
-                          onClick={() => handleCancelDraft(receipt)}
-                          className="text-red-600 hover:underline cursor-pointer disabled:opacity-50">
-                          Cancel Draft
-                        </button>
-                      </div>
-                    ) : (
-                      <span className="text-xs text-gray-400">Read-only</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        {receipts.length === 0 && (
-          <div className="p-8 text-center text-gray-500">
-            No stock receipts yet. Create a draft receipt above.
-          </div>
-        )}
-      </section>
-
-      {/* 4. Supplier Directory */}
-      <section className="bg-white rounded-xl shadow overflow-hidden">
-        <div className="p-6 border-b">
-          <h2 className="text-2xl font-bold">Supplier Directory</h2>
-          <p className="text-sm text-gray-500 mt-1">
-            Add suppliers and manage their active status
-          </p>
-        </div>
-
-        <form
-          onSubmit={handleCreateSupplier}
-          className="p-6 border-b bg-gray-50 grid grid-cols-1 md:grid-cols-5 gap-3 items-end">
-          <div>
-            <label
-              htmlFor="supplier-name"
-              className="block text-xs font-medium mb-1">
-              Name
-            </label>
-            <input
-              id="supplier-name"
-              type="text"
-              required
-              value={supplierName}
-              onChange={(e) => setSupplierName(e.target.value)}
-              disabled={isPending}
-              placeholder="e.g. Siam Flour Co."
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="supplier-contact"
-              className="block text-xs font-medium mb-1">
-              Contact Name
-            </label>
-            <input
-              id="supplier-contact"
-              type="text"
-              value={contactName}
-              onChange={(e) => setContactName(e.target.value)}
-              disabled={isPending}
-              placeholder="Optional"
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="supplier-phone"
-              className="block text-xs font-medium mb-1">
-              Phone
-            </label>
-            <input
-              id="supplier-phone"
-              type="text"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              disabled={isPending}
-              placeholder="Optional"
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="supplier-note"
-              className="block text-xs font-medium mb-1">
-              Note
-            </label>
-            <input
-              id="supplier-note"
-              type="text"
-              value={supplierNote}
-              onChange={(e) => setSupplierNote(e.target.value)}
-              disabled={isPending}
-              placeholder="Optional"
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white"
-            />
-          </div>
-
-          <button
-            type="submit"
-            disabled={isPending}
-            className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-medium cursor-pointer disabled:opacity-50">
-            {isPending ? "Adding..." : "+ Add Supplier"}
-          </button>
-        </form>
-
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr className="border-b">
-                <th className="text-left p-5">Name</th>
-                <th className="text-left p-5">Contact</th>
-                <th className="text-left p-5">Phone</th>
-                <th className="text-left p-5">Note</th>
-                <th className="text-left p-5">Status</th>
-                <th className="text-left p-5">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {suppliers.map((supplier) => (
-                <tr
-                  key={supplier.id}
-                  className="border-b hover:bg-gray-50 transition-colors">
-                  <td className="p-5 font-medium">{supplier.name}</td>
-                  <td className="p-5 text-sm">{supplier.contactName || "—"}</td>
-                  <td className="p-5 text-sm">{supplier.phone || "—"}</td>
-                  <td className="p-5 text-sm text-gray-600">
-                    {supplier.note || "—"}
-                  </td>
-                  <td className="p-5">
-                    <span
-                      className={`inline-block px-2.5 py-0.5 rounded text-xs font-semibold ${
-                        supplier.active
-                          ? "bg-green-100 text-green-800"
-                          : "bg-gray-200 text-gray-600"
-                      }`}>
-                      {supplier.active ? "Active" : "Inactive"}
-                    </span>
-                  </td>
-                  <td className="p-5">
-                    <button
-                      type="button"
-                      disabled={isPending}
-                      onClick={() => handleToggleSupplierActive(supplier)}
-                      className="text-sm text-blue-600 hover:underline cursor-pointer disabled:opacity-50">
-                      {supplier.active ? "Deactivate" : "Activate"}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        {suppliers.length === 0 && (
-          <div className="p-8 text-center text-gray-500">
-            No suppliers added yet. Add your first supplier above.
-          </div>
-        )}
-      </section>
+      <footer className="border-t border-[#E5DFD9] bg-[#FAF8F6] px-4 py-3 text-xs text-[#5F554F]">
+        แสดง {count} จาก {total} รายการ
+      </footer>
     </div>
   );
+}
+
+function ReceivingDialog({ title, pending, onClose, children }: {
+  title: string; pending: boolean; onClose: () => void; children: ReactNode;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    return () => element?.close();
+  }, []);
+  return (
+    <dialog ref={dialog} aria-labelledby="receiving-dialog-title"
+      onCancel={event => { event.preventDefault(); if (!pending) onClose(); }}
+      className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-[680px] overflow-y-auto rounded-[16px] border border-[#E5DFD9] bg-white p-5 text-[#30241F] shadow-xl backdrop:bg-[#30241F]/45 sm:p-6">
+      <header className="mb-4 flex items-center justify-between gap-3">
+        <h2 id="receiving-dialog-title" className="text-xl font-bold">{title}</h2>
+        <button type="button" aria-label="ปิดหน้าต่าง" disabled={pending} onClick={onClose} className={secondary}><X size={16} aria-hidden /></button>
+      </header>
+      {children}
+    </dialog>
+  );
+}
+
+type Modal = { kind: "draft"; productId?: string } | { kind: "supplier" } |
+  { kind: "post" | "cancel"; receipt: StockReceiptDTO };
+
+export default function ReceivingClient({ suppliers, receipts, lowStockProducts, products }: ReceivingClientProps) {
+  const router = useRouter();
+  const [tab, setTab] = useState<Tab>("receipts");
+  const [searches, setSearches] = useState<Record<Tab, string>>({ receipts: "", suppliers: "", "low-stock": "" });
+  const [status, setStatus] = useState<StockReceiptDTO["status"] | "all">("all");
+  const [showInactive, setShowInactive] = useState(false);
+  const [modal, setModal] = useState<Modal | null>(null);
+  const [feedback, setFeedback] = useState("");
+  const [error, setError] = useState("");
+  const [pending, startTransition] = useTransition();
+  const inFlight = useRef(false);
+  const trigger = useRef<HTMLElement | null>(null);
+  const eligibleProducts = products.filter(product => !product.isBundle);
+  const activeSuppliers = suppliers.filter(supplier => supplier.active);
+  const query = searches[tab].normalize("NFC").trim().toLowerCase();
+  const shownReceipts = receipts.filter(receipt =>
+    (status === "all" || receipt.status === status) &&
+    matches(query, receipt.receiptNo, receipt.supplierNameSnapshot, ...receipt.items.flatMap(item => [item.nameSnapshot, item.skuSnapshot])),
+  );
+  const shownSuppliers = suppliers.filter(supplier =>
+    (showInactive || supplier.active) && matches(query, supplier.name, supplier.contactName, supplier.phone),
+  );
+  const bundleIds = new Set(products.filter(product => product.isBundle).map(product => product.id));
+  const reorderStock = lowStockProducts.filter(item => !bundleIds.has(item.id));
+  const shownStock = reorderStock.filter(item => matches(query, item.name, item.sku, item.category));
+
+  function open(next: Modal, element: HTMLElement) {
+    trigger.current = element;
+    setError("");
+    setFeedback("");
+    setModal(next);
+  }
+
+  function close() {
+    setError("");
+    setModal(null);
+    requestAnimationFrame(() => {
+      if (trigger.current?.isConnected && !trigger.current.matches(":disabled")) trigger.current.focus();
+      else document.querySelector<HTMLElement>("#receiving-tab-" + tab)?.focus();
+    });
+  }
+
+  function execute(work: () => Promise<string | null>, dismiss = true) {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setError("");
+    setFeedback("");
+    startTransition(async () => {
+      try {
+        const message = await work();
+        if (!message) return;
+        if (dismiss) close();
+        setFeedback(message);
+        router.refresh();
+      } catch {
+        setError("ดำเนินการไม่สำเร็จ กรุณาลองอีกครั้ง");
+      } finally {
+        inFlight.current = false;
+      }
+    });
+  }
+
+  function handleTabKey(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1
+      : event.key === "ArrowRight" ? (index + 1) % tabs.length
+        : event.key === "ArrowLeft" ? (index + tabs.length - 1) % tabs.length : null;
+    if (next === null) return;
+    event.preventDefault();
+    const { id } = tabs[next];
+    setTab(id);
+    document.getElementById("receiving-tab-" + id)?.focus();
+  }
+
+  return (
+    <div className="mx-auto flex h-[calc(100dvh-4rem)] min-h-0 w-full max-w-[1600px] min-w-0 flex-col gap-4 overflow-hidden px-4 py-5 text-[#30241F] sm:px-6 lg:h-full lg:px-8">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3">
+        <h1 className="text-[28px] font-bold tracking-tight">รับสินค้าเข้า</h1>
+        {tab === "suppliers" ? (
+          <button type="button" className={primary} disabled={pending} onClick={event => open({ kind: "supplier" }, event.currentTarget)}>
+            <Plus size={17} aria-hidden /> เพิ่มผู้จำหน่าย
+          </button>
+        ) : (
+          <button type="button" className={primary} disabled={pending || !eligibleProducts.length} onClick={event => open({ kind: "draft" }, event.currentTarget)}>
+            <Plus size={17} aria-hidden /> สร้างเอกสารรับสินค้า
+          </button>
+        )}
+      </header>
+      <div role="tablist" aria-label="จัดการการรับสินค้า" className="scrollbar-subtle inline-flex max-w-full shrink-0 gap-1 self-start overflow-x-auto rounded-[12px] border border-[#E5DFD9] bg-[#F1ECE7] p-1">
+        {tabs.map(({ id, label, Icon }, index) => (
+          <button key={id} type="button" role="tab" id={"receiving-tab-" + id} aria-controls={"receiving-panel-" + id}
+            aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)} onKeyDown={event => handleTabKey(event, index)}
+            className="inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-[9px] border border-transparent px-3 py-2 text-sm text-[#5F554F] hover:bg-white/60 focus-visible:outline-2 focus-visible:outline-[#793E25] aria-selected:border-[#E5DFD9] aria-selected:bg-white aria-selected:font-semibold aria-selected:text-[#793E25]">
+            <Icon size={16} aria-hidden /> {label}
+          </button>
+        ))}
+      </div>
+      {feedback && <p role="status" className="rounded-[10px] border border-[#C8DECB] bg-[#E1EDDE] px-4 py-2.5 text-sm text-[#28632D]">{feedback}</p>}
+      {error && !modal && <p role="alert" className="rounded-[10px] bg-[#FBE8E8] px-4 py-2.5 text-sm text-[#A32F35]">{error}</p>}
+      <section role="tabpanel" id={"receiving-panel-" + tab} aria-labelledby={"receiving-tab-" + tab} className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+          <div className="relative w-full sm:max-w-[380px]">
+            <Search className="pointer-events-none absolute top-3 left-3 text-[#71665F]" size={16} aria-hidden />
+            <input aria-label={"ค้นหา" + tabs.find(item => item.id === tab)?.label} placeholder="ค้นหา" value={searches[tab]}
+              onChange={event => setSearches({ ...searches, [tab]: event.target.value })}
+              className={control + " pl-9 pr-9"} />
+            {searches[tab] && <button type="button" aria-label="ล้างคำค้นหา" className="absolute top-1.5 right-2 cursor-pointer rounded-md p-1.5 hover:bg-[#F1ECE7]"
+              onClick={() => setSearches({ ...searches, [tab]: "" })}><X size={15} aria-hidden /></button>}
+          </div>
+          {tab === "receipts" && (
+            <select aria-label="กรองสถานะเอกสาร" value={status}
+              onChange={event => setStatus(event.target.value as typeof status)} className={control + " w-auto"}>
+              <option value="all">สถานะ: ทั้งหมด</option>
+              {Object.entries(receiptStatus).map(([value, item]) => <option key={value} value={value}>{item.label}</option>)}
+            </select>
+          )}
+          {tab === "suppliers" && (
+            <button type="button" aria-pressed={showInactive} onClick={() => setShowInactive(!showInactive)} className={secondary + " aria-pressed:border-[#793E25] aria-pressed:text-[#793E25]"}>
+              <Archive size={16} aria-hidden /> {showInactive ? "ซ่อนผู้จำหน่ายที่ปิดใช้งาน" : "แสดงผู้จำหน่ายที่ปิดใช้งาน"}
+            </button>
+          )}
+          {tab === "low-stock" && <p className="text-xs text-[#5F554F]">เทียบกับเกณฑ์ใกล้หมดของสินค้าแต่ละรายการ</p>}
+        </div>
+        {tab === "receipts" && (
+          <ReceivingTable label="ตารางเอกสารรับสินค้า" columns={["เลขที่เอกสาร", "ผู้จำหน่าย", "สถานะ", "รายการสินค้า", "วันที่", "การดำเนินการ"]} count={shownReceipts.length} total={receipts.length}>
+            {shownReceipts.map(receipt => {
+              const badge = receiptStatus[receipt.status];
+              return <tr key={receipt.id} className={rowClass}>
+                <td className="font-semibold wrap-anywhere">{receipt.receiptNo}{receipt.note && <p className="text-xs font-normal text-[#71665F]">{receipt.note}</p>}</td>
+                <td>{receipt.supplierNameSnapshot || "—"}</td>
+                <td><span className={"inline-flex rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap " + badge.color}>{badge.label}</span></td>
+                <td><ul className="space-y-1">{receipt.items.map(item =>
+                  <li key={item.id}>{item.nameSnapshot} <span className="text-xs text-[#71665F]">({item.skuSnapshot})</span> × {item.qty}
+                    {item.unitCostMinor !== null && <span className="text-xs text-[#71665F]"> @ {formatThb(item.unitCostMinor)}</span>}</li>
+                )}</ul></td>
+                <td className="text-xs whitespace-nowrap text-[#5F554F]">
+                  <div>สร้าง {dateLabel(receipt.createdAt)}</div>
+                  {receipt.postedAt && <div>รับเข้า {dateLabel(receipt.postedAt)}</div>}
+                  {receipt.cancelledAt && <div>ยกเลิก {dateLabel(receipt.cancelledAt)}</div>}
+                </td>
+                <td>{receipt.status === "DRAFT" ? (
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" className={secondary} disabled={pending} onClick={event => open({ kind: "post", receipt }, event.currentTarget)}>รับเข้าสต็อก</button>
+                    <button type="button" className={secondary + " text-[#A32F35]"} disabled={pending} onClick={event => open({ kind: "cancel", receipt }, event.currentTarget)}>ยกเลิกฉบับร่าง</button>
+                  </div>
+                ) : <span className="text-xs whitespace-nowrap text-[#71665F]">อ่านอย่างเดียว</span>}</td>
+              </tr>;
+            })}
+          </ReceivingTable>
+        )}
+        {tab === "suppliers" && (
+          <ReceivingTable label="ตารางผู้จำหน่าย" columns={["ชื่อ", "ผู้ติดต่อ", "โทรศัพท์", "หมายเหตุ", "สถานะ", "การดำเนินการ"]} count={shownSuppliers.length} total={suppliers.length}>
+            {shownSuppliers.map(supplier => <tr key={supplier.id} className={rowClass}>
+              <td className="font-semibold">{supplier.name}</td><td>{supplier.contactName || "—"}</td>
+              <td>{supplier.phone || "—"}</td><td className="wrap-anywhere">{supplier.note || "—"}</td>
+              <td><span className={"rounded-full px-2.5 py-1 text-xs whitespace-nowrap " + (supplier.active ? "bg-[#E1EDDE] text-[#28632D]" : "bg-[#F1ECE7] text-[#5F554F]")}>{supplier.active ? "ใช้งานอยู่" : "ปิดใช้งาน"}</span></td>
+              <td><button type="button" className={secondary} disabled={pending} onClick={() => execute(async () => {
+                const result = await setSupplierActiveAction({ id: supplier.id, active: !supplier.active });
+                if (!result.ok) { setError(result.message); return null; }
+                return (result.data.active ? "เปิดใช้งาน " : "ปิดใช้งาน ") + result.data.name + " แล้ว";
+              }, false)}>{supplier.active ? <Archive size={15} aria-hidden /> : <ArchiveRestore size={15} aria-hidden />}{supplier.active ? "ปิดใช้งาน" : "เปิดใช้งาน"}</button></td>
+            </tr>)}
+          </ReceivingTable>
+        )}
+        {tab === "low-stock" && (
+          <ReceivingTable label="ตารางสินค้าใกล้หมด" columns={["สินค้า", "SKU", "หมวดหมู่", "คงเหลือ", "เกณฑ์ใกล้หมด", "ราคาขาย", "การดำเนินการ"]} count={shownStock.length} total={reorderStock.length}>
+            {shownStock.map(item => <tr key={item.id} className={rowClass}>
+              <td className="font-semibold">{item.name}</td><td className="font-mono text-xs">{item.sku}</td><td>{item.category}</td>
+              <td className="font-semibold tabular-nums text-[#99500F]">{item.stockQty} {item.unitName}</td><td className="tabular-nums">{item.lowStockThreshold} {item.unitName}</td><td className="tabular-nums">{formatThb(item.priceMinor)}</td>
+              <td><button type="button" className={secondary} disabled={pending || !eligibleProducts.some(product => product.id === item.id)} onClick={event => open({ kind: "draft", productId: item.id }, event.currentTarget)}>
+                <PackagePlus size={16} aria-hidden /> รับสินค้า
+              </button></td>
+            </tr>)}
+          </ReceivingTable>
+        )}
+      </section>
+      {modal && <ReceivingDialog title={modal.kind === "supplier" ? "เพิ่มผู้จำหน่าย" : modal.kind === "draft" ? "สร้างเอกสารรับสินค้า" : modal.kind === "post" ? "ยืนยันรับเข้าสต็อก" : "ยืนยันยกเลิกฉบับร่าง"}
+        pending={pending} onClose={close}>
+        {error && <p role="alert" className="mb-4 rounded-[10px] bg-[#FBE8E8] px-4 py-2.5 text-sm text-[#A32F35]">{error}</p>}
+        {modal.kind === "draft" && <ReceiptDraftForm products={eligibleProducts} suppliers={activeSuppliers} initialProduct={modal.productId}
+          pending={pending} onError={setError} onSubmit={input => execute(async () => {
+            const result = await createStockReceiptDraftAction(input);
+            if (!result.ok) { setError(result.message); return null; }
+            setTab("receipts");
+            setSearches(previous => ({ ...previous, receipts: "" }));
+            setStatus("all");
+            return "สร้างฉบับร่าง " + result.data.receiptNo + " แล้ว";
+          })} />}
+        {modal.kind === "supplier" && <form className="space-y-4" onSubmit={event => {
+          event.preventDefault();
+          const fields = new FormData(event.currentTarget);
+          const name = String(fields.get("name") ?? "").trim();
+          if (!name) { setError("กรุณาระบุชื่อผู้จำหน่าย"); return; }
+          execute(async () => {
+            const result = await createSupplierAction({ name, contactName: String(fields.get("contact") ?? "").trim(), phone: String(fields.get("phone") ?? "").trim(), note: String(fields.get("note") ?? "").trim() });
+            if (!result.ok) { setError(result.message); return null; }
+            setSearches(previous => ({ ...previous, suppliers: "" }));
+            return "เพิ่มผู้จำหน่าย " + result.data.name + " แล้ว";
+          });
+        }}>
+          <label className={fieldClass}>ชื่อผู้จำหน่าย<input name="name" required maxLength={120} className={control} disabled={pending} /></label>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className={fieldClass}>ผู้ติดต่อ<input name="contact" maxLength={120} className={control} disabled={pending} /></label>
+            <label className={fieldClass}>โทรศัพท์<input name="phone" type="tel" maxLength={40} className={control} disabled={pending} /></label>
+          </div>
+          <label className={fieldClass}>หมายเหตุ<textarea name="note" maxLength={300} className={control + " h-auto py-2"} rows={2} disabled={pending} /></label>
+          <button type="submit" className={primary + " w-full"} disabled={pending}>{pending ? "กำลังบันทึก…" : "บันทึกผู้จำหน่าย"}</button>
+        </form>}
+        {(modal.kind === "post" || modal.kind === "cancel") && <>
+          <p className="mb-4 text-sm text-[#5F554F]">{modal.kind === "post"
+            ? "เอกสาร " + modal.receipt.receiptNo + " จะเพิ่มจำนวนสินค้าเข้าสต็อกและล็อกเอกสาร"
+            : "เอกสาร " + modal.receipt.receiptNo + " จะถูกยกเลิกโดยยอดสต็อกคงเดิม"}</p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" className={secondary} onClick={close} disabled={pending}>กลับ</button>
+            <button type="button" className={primary} disabled={pending} onClick={() => execute(async () => {
+              const result = await (modal.kind === "post" ? postStockReceiptAction : cancelStockReceiptAction)(modal.receipt.id);
+              if (!result.ok) { setError(result.message); return null; }
+              return (modal.kind === "post" ? "รับเข้าสต็อก " : "ยกเลิก ") + result.data.receiptNo + " แล้ว";
+            })}>{pending ? "กำลังบันทึก…" : modal.kind === "post" ? "ยืนยันรับเข้า" : "ยืนยันยกเลิก"}</button>
+          </div>
+        </>}
+      </ReceivingDialog>}
+    </div>
+  );
+}
+
+function ReceiptDraftForm({ products, suppliers, initialProduct, pending, onError, onSubmit }: {
+  products: ReceivingClientProps["products"]; suppliers: SupplierDTO[]; initialProduct?: string; pending: boolean;
+  onError: (message: string) => void;
+  onSubmit: (input: Parameters<typeof createStockReceiptDraftAction>[0]) => void;
+}) {
+  const nextKey = useRef(1);
+  const lastSubmission = useRef<{ body: string; id: string } | null>(null);
+  const [lines, setLines] = useState<DraftLine[]>([{ key: 1, productId: initialProduct ?? "", qty: "1", cost: "" }]);
+  function update(key: number, field: "productId" | "qty" | "cost", value: string) {
+    setLines(previous => previous.map(line => line.key === key ? { ...line, [field]: value } : line));
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    const receiptNo = String(fields.get("receiptNo") ?? "").trim();
+    const supplierId = String(fields.get("supplierId") ?? "");
+    const note = String(fields.get("note") ?? "").trim();
+    if (!receiptNo) { onError("กรุณาระบุเลขที่เอกสาร"); return; }
+    const items = [];
+    for (const line of lines) {
+      const qty = Number(line.qty);
+      const cost = line.cost.trim();
+      const unitCostMinor = cost ? parseBahtToMinor(cost) : undefined;
+      if (!products.some(product => product.id === line.productId)) { onError("กรุณาเลือกสินค้าในทุกรายการ"); return; }
+      if (!Number.isSafeInteger(qty) || qty < 1 || qty > 1_000_000) { onError("จำนวนต้องเป็นเลขจำนวนเต็มระหว่าง 1 ถึง 1,000,000"); return; }
+      if (unitCostMinor === null) { onError("กรุณาระบุต้นทุนเป็นเงินบาท เช่น 45.50"); return; }
+      items.push({ productId: line.productId, qty, ...(unitCostMinor !== undefined ? { unitCostMinor } : {}) });
+    }
+    const payload = { receiptNo, ...(supplierId ? { supplierId } : {}), ...(note ? { note } : {}), items };
+    const body = JSON.stringify(payload);
+    if (lastSubmission.current?.body !== body) lastSubmission.current = { body, id: crypto.randomUUID() };
+    onSubmit({ ...payload, requestId: lastSubmission.current.id });
+  }
+
+  return <form onSubmit={submit} className="space-y-4">
+    <p className="text-sm text-[#5F554F]">ฉบับร่างจะเพิ่มสต็อกเมื่อยืนยันรับเข้า ต้นทุนที่บันทึกไม่เปลี่ยนราคาขาย</p>
+    <div className="grid gap-3 sm:grid-cols-2">
+      <label className={fieldClass}>เลขที่เอกสาร<input name="receiptNo" placeholder="RCV-2026-001" required maxLength={64} disabled={pending} className={control} /></label>
+      <label className={fieldClass}>ผู้จำหน่าย<select name="supplierId" disabled={pending} className={control}>
+        <option value="">ไม่ระบุ</option>
+        {suppliers.map(supplier => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}
+      </select></label>
+    </div>
+    <label className={fieldClass}>หมายเหตุ<textarea name="note" maxLength={300} rows={2} disabled={pending} className={control + " h-auto py-2"} /></label>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 className="text-sm font-semibold">รายการสินค้า</h3>
+      <button type="button" className={secondary} disabled={pending || lines.length >= 100} onClick={() => {
+        const key = ++nextKey.current;
+        setLines(previous => [...previous, { key, productId: "", qty: "1", cost: "" }]);
+      }}><Plus size={15} aria-hidden /> เพิ่มรายการ</button>
+    </div>
+    {lines.map((line, index) => <fieldset key={line.key} className="grid gap-2 rounded-[12px] border border-[#E5DFD9] bg-[#FAF8F6] p-3 sm:grid-cols-[minmax(0,1fr)_6rem_8rem_auto]" disabled={pending}>
+      <legend className="px-1 text-xs text-[#5F554F]">รายการ {index + 1}</legend>
+      <label className={fieldClass}>สินค้า<select aria-label={"สินค้า รายการ " + (index + 1)} required value={line.productId} className={control} onChange={event => update(line.key, "productId", event.target.value)}>
+        <option value="">เลือกสินค้า</option>
+        {products.map(product => <option key={product.id} value={product.id}>{product.name} · {product.sku} (คงเหลือ {product.stockQty})</option>)}
+      </select></label>
+      <label className={fieldClass}>จำนวน<input aria-label={"จำนวน รายการ " + (index + 1)} type="number" min={1} max={1_000_000} step={1} required value={line.qty} className={control} onChange={event => update(line.key, "qty", event.target.value)} /></label>
+      <label className={fieldClass}>ต้นทุนต่อหน่วย<input aria-label={"ต้นทุนต่อหน่วย รายการ " + (index + 1)} inputMode="decimal" value={line.cost} placeholder="ไม่ระบุ" className={control} onChange={event => update(line.key, "cost", event.target.value)} /></label>
+      <button type="button" className={secondary + " self-end"} aria-label={"ลบรายการ " + (index + 1)} disabled={lines.length === 1} onClick={() => setLines(previous => previous.filter(item => item.key !== line.key))}><X size={16} aria-hidden /></button>
+    </fieldset>)}
+    <button type="submit" className={primary + " w-full"} disabled={pending}>{pending ? "กำลังบันทึก…" : "บันทึกฉบับร่าง"}</button>
+  </form>;
 }

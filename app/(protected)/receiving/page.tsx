@@ -27,8 +27,7 @@ export default async function ReceivingPage() {
         id: p.id,
         sku: p.sku,
         name: p.name,
-        category: p.category,
-        priceMinor: p.priceMinor,
+        isBundle: p.isBundle,
         stockQty: p.stockQty,
       }))}
     />
