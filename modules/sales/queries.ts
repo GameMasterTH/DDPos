@@ -41,15 +41,49 @@ export interface SaleListResult {
   };
 }
 
+export interface DashboardChartPoint {
+  key: string;
+  label: string;
+  totalMinor: number;
+  ordersCount: number;
+}
+
+export interface DashboardTopProduct {
+  productId: string;
+  name: string;
+  category: string;
+  imageUrl: string | null;
+  qtySold: number;
+  revenueMinor: number;
+}
+
+export interface DashboardLowStockProduct {
+  id: string;
+  name: string;
+  category: string;
+  imageUrl: string | null;
+  stockQty: number;
+  lowStockThreshold: number;
+  unitName: string;
+}
+
 export interface DashboardSummaryDTO {
   dateStr: string;
   todayCompletedSalesMinor: number;
   todayCompletedOrdersCount: number;
   todayVoidedSalesMinor: number;
   todayVoidedOrdersCount: number;
+  yesterdayCompletedSalesMinor: number;
+  yesterdayCompletedOrdersCount: number;
+  yesterdayVoidedOrdersCount: number;
   activeProductsCount: number;
   totalProductsCount: number;
   lowStockProductsCount: number;
+  hourlySalesToday: DashboardChartPoint[];
+  dailySales7d: DashboardChartPoint[];
+  dailySales30d: DashboardChartPoint[];
+  topSellingProductsToday: DashboardTopProduct[];
+  lowStockProducts: DashboardLowStockProduct[];
   recentSales: Array<{
     id: string;
     invoiceNo: string;
@@ -389,14 +423,25 @@ export async function getDashboardSummary(
 ): Promise<DashboardSummaryDTO> {
   assertPermission(actor, "dashboard:view");
 
-  const { dateStr, startUtc, endUtcExclusive } = getBangkokDayRange(
-    new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Bangkok",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(now),
-  );
+  const bangkokDateFmt = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Bangkok",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  const dateStr = bangkokDateFmt.format(now);
+  const { startUtc, endUtcExclusive } = getBangkokDayRange(dateStr);
+
+  const shiftDateStr = (base: string, daysDelta: number): string => {
+    const [y, m, d] = base.split("-").map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d + daysDelta));
+    return dt.toISOString().slice(0, 10);
+  };
+
+  const yesterdayStr = shiftDateStr(dateStr, -1);
+  const yesterdayRange = getBangkokDayRange(yesterdayStr);
+  const range30dStartStr = shiftDateStr(dateStr, -29);
+  const range30dStartUtc = getBangkokDayRange(range30dStartStr).startUtc;
 
   const todayWhere: Prisma.SaleWhereInput = {
     createdAt: {
@@ -405,13 +450,24 @@ export async function getDashboardSummary(
     },
   };
 
+  const yesterdayWhere: Prisma.SaleWhereInput = {
+    createdAt: {
+      gte: yesterdayRange.startUtc,
+      lt: yesterdayRange.endUtcExclusive,
+    },
+  };
+
   const [
     completedAgg,
     voidedAgg,
+    yesterdayCompletedAgg,
+    yesterdayVoidedAgg,
     activeProductsCount,
     totalProductsCount,
     lowStockRows,
     recentSales,
+    sales30dRows,
+    todayCompletedItems,
   ] = await Promise.all([
     prisma.sale.aggregate({
       where: { ...todayWhere, status: "COMPLETED" },
@@ -423,12 +479,27 @@ export async function getDashboardSummary(
       _count: { id: true },
       _sum: { totalMinor: true },
     }),
+    prisma.sale.aggregate({
+      where: { ...yesterdayWhere, status: "COMPLETED" },
+      _count: { id: true },
+      _sum: { totalMinor: true },
+    }),
+    prisma.sale.aggregate({
+      where: { ...yesterdayWhere, status: "VOIDED" },
+      _count: { id: true },
+    }),
     prisma.product.count({ where: { active: true } }),
     prisma.product.count(),
-    prisma.$queryRaw<Array<{ count: bigint | number }>>`
-      SELECT COUNT(*)::bigint AS count
-      FROM "Product"
-      WHERE "active" = true AND "stockQty" <= "lowStockThreshold"
+    prisma.$queryRaw<Array<DashboardLowStockProduct & { count: bigint }>>`
+      SELECT p."id", p."name", c."name" AS "category", p."imageUrl",
+             p."stockQty", p."lowStockThreshold", p."unitName",
+             COUNT(*) OVER () AS count
+      FROM "Product" p
+      JOIN "Category" c ON c."id" = p."categoryId"
+      WHERE p."active" = true AND p."stockQty" <= p."lowStockThreshold"
+      ORDER BY p."stockQty"::numeric / GREATEST(1, p."lowStockThreshold"),
+               p."stockQty", p."name", p."id"
+      LIMIT 6
     `,
     prisma.sale.findMany({
       select: {
@@ -440,11 +511,141 @@ export async function getDashboardSummary(
         createdAt: true,
       },
       orderBy: [{ createdAt: "desc" }],
-      take: 5,
+      take: 6,
+    }),
+    prisma.sale.findMany({
+      where: {
+        status: "COMPLETED",
+        createdAt: {
+          gte: range30dStartUtc,
+          lt: endUtcExclusive,
+        },
+      },
+      select: {
+        createdAt: true,
+        totalMinor: true,
+      },
+    }),
+    prisma.saleItem.findMany({
+      where: {
+        sale: {
+          ...todayWhere,
+          status: "COMPLETED",
+        },
+      },
+      select: {
+        productId: true,
+        nameSnapshot: true,
+        qty: true,
+        lineTotalMinor: true,
+        product: {
+          select: {
+            categoryMaster: { select: { name: true } },
+            imageUrl: true,
+          },
+        },
+      },
     }),
   ]);
 
   const lowStockProductsCount = Number(lowStockRows[0]?.count ?? 0);
+
+  // Build hourly buckets for today (Asia/Bangkok)
+  const bangkokHourFmt = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Bangkok",
+    hour: "2-digit",
+    hour12: false,
+  });
+  const hourlyMap = new Map<number, { totalMinor: number; ordersCount: number }>();
+  const dailyMap = new Map<string, { totalMinor: number; ordersCount: number }>();
+
+  let minActiveHour = 8;
+  let maxActiveHour = 18;
+
+  for (const row of sales30dRows) {
+    const rowDate = bangkokDateFmt.format(row.createdAt);
+    const dayEntry = dailyMap.get(rowDate) ?? { totalMinor: 0, ordersCount: 0 };
+    dayEntry.totalMinor += row.totalMinor;
+    dayEntry.ordersCount += 1;
+    dailyMap.set(rowDate, dayEntry);
+
+    if (rowDate === dateStr) {
+      const hour = Number(bangkokHourFmt.format(row.createdAt));
+      if (Number.isFinite(hour)) {
+        const clampedHour = hour === 24 ? 0 : hour;
+        if (clampedHour < minActiveHour) minActiveHour = clampedHour;
+        if (clampedHour > maxActiveHour) maxActiveHour = clampedHour;
+        const hourEntry = hourlyMap.get(clampedHour) ?? {
+          totalMinor: 0,
+          ordersCount: 0,
+        };
+        hourEntry.totalMinor += row.totalMinor;
+        hourEntry.ordersCount += 1;
+        hourlyMap.set(clampedHour, hourEntry);
+      }
+    }
+  }
+
+  const hourlySalesToday: DashboardChartPoint[] = [];
+  for (let h = minActiveHour; h <= maxActiveHour; h++) {
+    const entry = hourlyMap.get(h) ?? { totalMinor: 0, ordersCount: 0 };
+    const hh = String(h).padStart(2, "0");
+    hourlySalesToday.push({
+      key: `${hh}:00`,
+      label: `${hh}:00`,
+      totalMinor: entry.totalMinor,
+      ordersCount: entry.ordersCount,
+    });
+  }
+
+  const shortThaiDateFmt = new Intl.DateTimeFormat("th-TH", {
+    timeZone: "Asia/Bangkok",
+    day: "numeric",
+    month: "short",
+  });
+
+  const buildDailySeries = (days: number): DashboardChartPoint[] => {
+    const series: DashboardChartPoint[] = [];
+    for (let i = days - 1; i >= 0; i--) {
+      const dStr = shiftDateStr(dateStr, -i);
+      const entry = dailyMap.get(dStr) ?? { totalMinor: 0, ordersCount: 0 };
+      const dt = new Date(`${dStr}T12:00:00+07:00`);
+      series.push({
+        key: dStr,
+        label: shortThaiDateFmt.format(dt),
+        totalMinor: entry.totalMinor,
+        ordersCount: entry.ordersCount,
+      });
+    }
+    return series;
+  };
+
+  const dailySales7d = buildDailySeries(7);
+  const dailySales30d = buildDailySeries(30);
+
+  // Top selling products today (completed sales)
+  const topProductMap = new Map<string, DashboardTopProduct>();
+  for (const item of todayCompletedItems) {
+    const existing = topProductMap.get(item.productId) ?? {
+      productId: item.productId,
+      name: item.nameSnapshot,
+      category: item.product?.categoryMaster.name ?? "",
+      imageUrl: item.product?.imageUrl ?? null,
+      qtySold: 0,
+      revenueMinor: 0,
+    };
+    existing.qtySold += item.qty;
+    existing.revenueMinor += item.lineTotalMinor;
+    topProductMap.set(item.productId, existing);
+  }
+  const topSellingProductsToday = [...topProductMap.values()]
+    .sort((a, b) => b.qtySold - a.qtySold || b.revenueMinor - a.revenueMinor)
+    .slice(0, 5);
+
+  const lowStockProducts: DashboardLowStockProduct[] = lowStockRows.map(
+    ({ id, name, category, imageUrl, stockQty, lowStockThreshold, unitName }) =>
+      ({ id, name, category, imageUrl, stockQty, lowStockThreshold, unitName }),
+  );
 
   return {
     dateStr,
@@ -452,9 +653,17 @@ export async function getDashboardSummary(
     todayCompletedOrdersCount: completedAgg._count.id,
     todayVoidedSalesMinor: voidedAgg._sum.totalMinor ?? 0,
     todayVoidedOrdersCount: voidedAgg._count.id,
+    yesterdayCompletedSalesMinor: yesterdayCompletedAgg._sum.totalMinor ?? 0,
+    yesterdayCompletedOrdersCount: yesterdayCompletedAgg._count.id,
+    yesterdayVoidedOrdersCount: yesterdayVoidedAgg._count.id,
     activeProductsCount,
     totalProductsCount,
     lowStockProductsCount,
+    hourlySalesToday,
+    dailySales7d,
+    dailySales30d,
+    topSellingProductsToday,
+    lowStockProducts,
     recentSales: recentSales.map((s) => ({
       id: s.id,
       invoiceNo: s.invoiceNo,

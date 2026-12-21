@@ -125,6 +125,28 @@ describe("Transactions, Void Workflow & Dashboard integration", () => {
     });
   });
 
+  it("lists only active products at their own reorder thresholds, even beyond the first 100 products", async () => {
+    const { prisma } = dbHandle;
+    await prisma.product.createMany({
+      data: [
+        ...Array.from({ length: 101 }, (_, index) => ({
+          sku: "HEALTHY-" + index, name: "Healthy " + index, categoryId: cakeCategoryId,
+          priceMinor: 5000, stockQty: 4, lowStockThreshold: 3,
+        })),
+        { sku: "REORDER", name: "Reorder", categoryId: cakeCategoryId, priceMinor: 5000, stockQty: 20, lowStockThreshold: 40 },
+        { sku: "EMPTY", name: "Empty", categoryId: cakeCategoryId, priceMinor: 5000, stockQty: 0, lowStockThreshold: 0 },
+        { sku: "INACTIVE", name: "Inactive", categoryId: cakeCategoryId, priceMinor: 5000, stockQty: 0, active: false },
+      ],
+    });
+
+    const summary = await getDashboardSummary(prisma, managerActor);
+    expect(summary.lowStockProductsCount).toBe(2);
+    expect(summary.lowStockProducts).toMatchObject([
+      { name: "Empty", stockQty: 0, lowStockThreshold: 0 },
+      { name: "Reorder", stockQty: 20, lowStockThreshold: 40 },
+    ]);
+  });
+
   it("scopes cashiers to their own sales, blocks cashier void/dashboard, and keeps reprints immutable", async () => {
     const { prisma } = dbHandle;
 
