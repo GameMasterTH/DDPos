@@ -135,7 +135,7 @@ export default function TransactionsClient({
             Completed Sales (Filtered Range)
           </p>
           <div className="flex items-baseline justify-between mt-2">
-            <h2 className="text-3xl font-bold text-blue-600">
+            <h2 className="text-3xl font-bold text-[#793E25]">
               {formatThb(initialData.summary.completedTotalMinor)}
             </h2>
             <span className="text-sm text-gray-600">
@@ -204,7 +204,7 @@ export default function TransactionsClient({
         <button
           type="submit"
           disabled={isPending}
-          className="bg-blue-600 hover:bg-blue-700 text-white rounded-lg px-4 py-2.5 text-sm font-medium cursor-pointer">
+          className="bg-[#793E25] hover:bg-[#65321E] text-white rounded-lg px-4 py-2.5 text-sm font-medium cursor-pointer">
           Apply Filters
         </button>
       </form>
@@ -265,7 +265,7 @@ export default function TransactionsClient({
                         type="button"
                         disabled={isPending}
                         onClick={() => handleOpenReceipt(sale.id)}
-                        className="text-blue-600 hover:underline cursor-pointer disabled:opacity-50">
+                        className="text-[#793E25] hover:underline cursor-pointer disabled:opacity-50">
                         Receipt / Reprint
                       </button>
 

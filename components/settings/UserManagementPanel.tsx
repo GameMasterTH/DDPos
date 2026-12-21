@@ -154,7 +154,7 @@ export default function UserManagementPanel({
         <button
           type="submit"
           disabled={isPending}
-          className="bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white rounded-lg px-4 py-2 text-sm font-medium transition cursor-pointer">
+          className="bg-[#793E25] hover:bg-[#65321E] disabled:bg-[#793E25]/50 text-white rounded-lg px-4 py-2 text-sm font-medium transition cursor-pointer">
           {isPending ? "Saving..." : "+ Create User"}
         </button>
       </form>
@@ -175,7 +175,7 @@ export default function UserManagementPanel({
                 <td className="py-3 pr-4 font-medium">
                   {user.username}
                   {user.id === currentUserId && (
-                    <span className="ml-2 text-xs text-blue-600">(you)</span>
+                    <span className="ml-2 text-xs text-[#793E25]">(you)</span>
                   )}
                 </td>
                 <td className="py-3 pr-4">
@@ -183,7 +183,7 @@ export default function UserManagementPanel({
                     className={`inline-block px-2 py-0.5 rounded text-xs font-semibold ${
                       user.role === "MANAGER"
                         ? "bg-purple-100 text-purple-800"
-                        : "bg-blue-100 text-blue-800"
+                        : "bg-[#F0E0D4] text-[#793E25]"
                     }`}>
                     {user.role}
                   </span>
@@ -204,7 +204,7 @@ export default function UserManagementPanel({
                       type="button"
                       disabled={isPending}
                       onClick={() => handleToggleActive(user)}
-                      className="text-blue-600 hover:underline cursor-pointer disabled:opacity-50">
+                      className="text-[#793E25] hover:underline cursor-pointer disabled:opacity-50">
                       {user.active ? "Deactivate" : "Activate"}
                     </button>
 

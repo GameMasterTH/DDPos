@@ -179,7 +179,7 @@ export default function StoreSettingsPanel({
           <button
             type="submit"
             disabled={isPending}
-            className="bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white rounded-lg px-5 py-2.5 text-sm font-medium cursor-pointer">
+            className="bg-[#793E25] hover:bg-[#65321E] disabled:bg-[#793E25]/50 text-white rounded-lg px-5 py-2.5 text-sm font-medium cursor-pointer">
             {isPending ? "Saving..." : "Save Store Settings"}
           </button>
         </div>

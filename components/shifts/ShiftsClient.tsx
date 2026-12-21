@@ -344,7 +344,7 @@ export default function ShiftsClient({
             <button
               type="submit"
               disabled={isPending}
-              className="w-full sm:w-auto px-6 py-2.5 min-h-[44px] rounded-lg bg-blue-600 text-white font-medium hover:bg-blue-700 disabled:bg-blue-300 transition cursor-pointer disabled:cursor-not-allowed">
+              className="w-full sm:w-auto px-6 py-2.5 min-h-[44px] rounded-lg bg-[#793E25] text-white font-medium hover:bg-[#65321E] disabled:bg-[#793E25]/45 transition cursor-pointer disabled:cursor-not-allowed">
               {isPending ? "Opening Shift..." : "Open Shift"}
             </button>
           </form>
@@ -405,11 +405,11 @@ export default function ShiftsClient({
                   {formatThb(activeShift.cashOutMinor)}
                 </p>
               </div>
-              <div className="rounded-lg border border-blue-200 p-3 bg-blue-50">
-                <p className="text-xs font-medium text-blue-700">
+              <div className="rounded-lg border border-[#E5DFD9] p-3 bg-[#F0E0D4]/60">
+                <p className="text-xs font-medium text-[#793E25]">
                   Expected Cash
                 </p>
-                <p className="mt-1 text-lg font-bold text-blue-900">
+                <p className="mt-1 text-lg font-bold text-[#30241F]">
                   {formatThb(activeShift.expectedCashMinor)}
                 </p>
               </div>
@@ -712,7 +712,7 @@ export default function ShiftsClient({
                               setNoteTarget(shift);
                               setReconciliationNote("");
                             }}
-                            className="text-blue-600 hover:text-blue-800 font-medium text-xs cursor-pointer">
+                            className="text-[#793E25] hover:text-[#65321E] font-medium text-xs cursor-pointer">
                             Add Note
                           </button>
                         ) : (
@@ -843,7 +843,7 @@ export default function ShiftsClient({
               <button
                 type="submit"
                 disabled={isPending}
-                className="px-4 py-2 min-h-[40px] rounded-lg bg-blue-600 text-sm font-medium text-white hover:bg-blue-700 cursor-pointer disabled:bg-blue-300">
+                className="px-4 py-2 min-h-[40px] rounded-lg bg-[#793E25] text-sm font-medium text-white hover:bg-[#65321E] cursor-pointer disabled:bg-[#793E25]/45">
                 {isPending ? "Saving..." : "Save Note"}
               </button>
             </div>

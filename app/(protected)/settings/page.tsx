@@ -13,8 +13,10 @@ export default async function SettingsPage() {
   ]);
 
   return (
-    <div className="p-8">
-      <h1 className="text-5xl font-bold mb-8">Settings</h1>
+    <div className="p-4 sm:p-6 lg:p-8">
+      <h1 className="mb-6 text-3xl font-bold text-[#30241F] sm:text-4xl">
+        ตั้งค่าร้าน (Settings)
+      </h1>
 
       <StoreSettingsPanel initialSettings={settings} />
 

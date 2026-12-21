@@ -14,7 +14,7 @@ export default function LoginForm() {
       <div>
         <label
           htmlFor="username"
-          className="block text-sm font-medium text-gray-700 mb-1.5">
+          className="mb-1.5 block text-sm font-medium text-[#30241F]">
           Username
         </label>
         <input
@@ -24,15 +24,15 @@ export default function LoginForm() {
           autoComplete="username"
           required
           disabled={pending}
-          className="w-full border border-gray-300 rounded-lg px-4 py-3 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100"
-          placeholder="Enter your username"
+          className="min-h-[44px] w-full rounded-[12px] border border-[#E5DFD9] bg-[#F8F6F3] px-4 py-3 text-[#30241F] placeholder:text-[#71665F] focus:border-[#793E25] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#793E25]/25 disabled:opacity-60"
+          placeholder="กรอกชื่อผู้ใช้งาน"
         />
       </div>
 
       <div>
         <label
           htmlFor="password"
-          className="block text-sm font-medium text-gray-700 mb-1.5">
+          className="mb-1.5 block text-sm font-medium text-[#30241F]">
           Password
         </label>
         <input
@@ -42,15 +42,15 @@ export default function LoginForm() {
           autoComplete="current-password"
           required
           disabled={pending}
-          className="w-full border border-gray-300 rounded-lg px-4 py-3 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100"
-          placeholder="Enter your password"
+          className="min-h-[44px] w-full rounded-[12px] border border-[#E5DFD9] bg-[#F8F6F3] px-4 py-3 text-[#30241F] placeholder:text-[#71665F] focus:border-[#793E25] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#793E25]/25 disabled:opacity-60"
+          placeholder="กรอกรหัสผ่าน"
         />
       </div>
 
       {state?.error && (
         <div
           role="alert"
-          className="rounded-lg bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">
+          className="rounded-[12px] border border-[#A32F35]/25 bg-[#FBE8E8] px-4 py-3 text-sm font-medium text-[#A32F35]">
           {state.error}
         </div>
       )}
@@ -58,7 +58,7 @@ export default function LoginForm() {
       <button
         type="submit"
         disabled={pending}
-        className="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white font-semibold py-3 rounded-lg transition cursor-pointer disabled:cursor-not-allowed">
+        className="min-h-[48px] w-full cursor-pointer rounded-[12px] bg-[#793E25] py-3 font-semibold text-white transition-colors hover:bg-[#65321E] disabled:cursor-not-allowed disabled:opacity-60">
         {pending ? "Signing in..." : "Sign In"}
       </button>
     </form>

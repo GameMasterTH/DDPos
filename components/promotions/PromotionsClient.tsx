@@ -526,7 +526,7 @@ export default function PromotionsClient({
             <button
               type="submit"
               disabled={isPending}
-              className="rounded-lg bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 text-white px-5 py-2.5 min-h-[42px] font-medium transition cursor-pointer disabled:cursor-not-allowed">
+              className="rounded-lg bg-[#793E25] hover:bg-[#65321E] disabled:bg-[#793E25]/45 text-white px-5 py-2.5 min-h-[42px] font-medium transition cursor-pointer disabled:cursor-not-allowed">
               {isPending ? "Saving..." : "Create Promotion"}
             </button>
           </div>
@@ -657,7 +657,7 @@ export default function PromotionsClient({
                 type="button"
                 disabled={isPending}
                 onClick={addBundleRow}
-                className="text-sm text-blue-600 hover:underline font-medium cursor-pointer disabled:opacity-50">
+                className="text-sm text-[#793E25] hover:underline font-medium cursor-pointer disabled:opacity-50">
                 + Add Component
               </button>
             </div>
@@ -711,7 +711,7 @@ export default function PromotionsClient({
           <button
             type="submit"
             disabled={isPending || !selectedBundleProductId}
-            className="rounded-lg bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 text-white px-5 py-2.5 min-h-[42px] font-medium transition cursor-pointer disabled:cursor-not-allowed">
+            className="rounded-lg bg-[#793E25] hover:bg-[#65321E] disabled:bg-[#793E25]/45 text-white px-5 py-2.5 min-h-[42px] font-medium transition cursor-pointer disabled:cursor-not-allowed">
             {isPending ? "Saving..." : "Save Bundle Components"}
           </button>
         </form>

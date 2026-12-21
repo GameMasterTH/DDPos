@@ -45,22 +45,24 @@ export default async function ReportsPage({ searchParams }: ReportsPageProps) {
 
   if (!report || !outOfShiftRefunds) {
     return (
-      <div className="p-8">
-        <div className="mb-8">
-          <h1 className="text-5xl font-bold">Sales Reports</h1>
-          <p className="text-gray-500 mt-2">
+      <div className="p-4 sm:p-6 lg:p-8">
+        <div className="mb-6">
+          <h1 className="text-3xl font-bold text-[#30241F] sm:text-4xl">
+            Sales Reports
+          </h1>
+          <p className="mt-2 text-[#71665F]">
             Revenue, product, category, cashier, and shift summaries
             (Asia/Bangkok)
           </p>
         </div>
 
-        <div className="rounded-lg border border-red-200 bg-red-50 p-6 text-red-800 space-y-3">
+        <div className="space-y-3 rounded-[16px] border border-[#A32F35]/25 bg-[#FBE8E8] p-6 text-[#A32F35]">
           <p className="font-semibold">Invalid report parameters</p>
           <p className="text-sm">{errorMessage}</p>
           <div>
             <Link
               href="/reports"
-              className="inline-block rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 transition">
+              className="inline-block rounded-[10px] bg-[#A32F35] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#87252A]">
               Reset to Default Range
             </Link>
           </div>

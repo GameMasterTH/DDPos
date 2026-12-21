@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Geist_Mono, Noto_Sans_Thai } from "next/font/google";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
+const notoSansThai = Noto_Sans_Thai({
+  variable: "--font-noto-sans-thai",
+  subsets: ["thai", "latin"],
+  weight: ["400", "500", "600", "700"],
+  display: "swap",
 });
 
 const geistMono = Geist_Mono({
@@ -14,7 +16,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "Marvelle POS",
-  description: "POS System for Marvelle Cake",
+  description: "ระบบขายหน้าร้านสำหรับร้านเบเกอรี่",
 };
 
 export default function RootLayout({
@@ -23,8 +25,12 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${geistSans.variable} ${geistMono.variable}`}>
-      <body className="min-h-screen">{children}</body>
+    <html
+      lang="th"
+      className={`${notoSansThai.variable} ${geistMono.variable}`}>
+      <body className="min-h-dvh bg-[var(--color-background)] text-[var(--color-text)] font-sans antialiased">
+        {children}
+      </body>
     </html>
   );
 }

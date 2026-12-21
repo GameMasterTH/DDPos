@@ -1,5 +1,6 @@
-import Sidebar from "@/components/layout/Sidebar";
+import AppShell from "@/components/layout/AppShell";
 import { requireAuth } from "@/lib/server/auth";
+import { db } from "@/lib/server/db";
 
 export default async function ProtectedLayout({
   children,
@@ -7,11 +8,15 @@ export default async function ProtectedLayout({
   children: React.ReactNode;
 }>) {
   const session = await requireAuth();
+  const settings = await db.storeSettings.findUnique({
+    where: { id: "default" },
+    select: { storeName: true },
+  });
+  const storeName = settings?.storeName?.trim() || "Marvelle POS";
 
   return (
-    <div className="min-h-screen flex">
-      <Sidebar user={session.user} />
-      <main className="flex-1 p-6">{children}</main>
-    </div>
+    <AppShell user={session.user} storeName={storeName}>
+      {children}
+    </AppShell>
   );
 }

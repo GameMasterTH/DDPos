@@ -83,7 +83,7 @@ export default function ReportsClient({
               type="date"
               value={fromDate}
               onChange={(e) => setFromDate(e.target.value)}
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-[#793E25] focus:outline-none focus:ring-1 focus:ring-[#793E25]/30"
             />
           </div>
 
@@ -98,13 +98,13 @@ export default function ReportsClient({
               type="date"
               value={toDate}
               onChange={(e) => setToDate(e.target.value)}
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-[#793E25] focus:outline-none focus:ring-1 focus:ring-[#793E25]/30"
             />
           </div>
 
           <button
             type="submit"
-            className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-medium text-white hover:bg-blue-700 transition cursor-pointer">
+            className="rounded-lg bg-[#793E25] px-5 py-2 text-sm font-medium text-white hover:bg-[#65321E] transition cursor-pointer">
             Apply Range
           </button>
         </div>
