@@ -8,7 +8,6 @@ import {
   requireActionPermission,
   setSessionCookie,
 } from "@/lib/server/auth";
-import { defaultLandingPathForRole } from "@/lib/server/authorization";
 import { db } from "@/lib/server/db";
 import { toActionError, type ActionResult } from "@/lib/server/errors";
 import { loginRateLimiter } from "@/lib/server/rate-limit";
@@ -77,7 +76,7 @@ export async function loginAction(
     },
   });
 
-  redirect(defaultLandingPathForRole(user.role));
+  redirect("/");
 }
 
 export async function logoutAction(): Promise<void> {

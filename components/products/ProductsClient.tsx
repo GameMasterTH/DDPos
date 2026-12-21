@@ -704,8 +704,8 @@ export default function ProductsClient({
   };
 
   return (
-    <div className={`mx-auto flex w-full max-w-[1600px] flex-col px-4 py-5 sm:px-6 md:h-[calc(100dvh-4rem)] md:overflow-hidden lg:h-full lg:overflow-hidden lg:px-8 ${
-      activeTab === "categories" ? "max-md:h-[calc(100dvh-4rem)] max-md:overflow-hidden" : ""
+    <div className={`mx-auto flex w-full max-w-[1600px] flex-col px-4 py-5 sm:px-6 md:h-full md:min-h-[30rem] md:overflow-hidden lg:px-8 ${
+      activeTab === "categories" ? "max-md:h-full max-md:min-h-[26rem] max-md:overflow-hidden" : ""
     }`}>
       {/* 1. Page Header */}
       <header className="mb-4 flex shrink-0 flex-wrap items-center justify-between gap-3">

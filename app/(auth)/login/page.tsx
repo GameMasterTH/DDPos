@@ -2,12 +2,11 @@ import { redirect } from "next/navigation";
 import BrandMark from "@/components/layout/BrandMark";
 import LoginForm from "@/components/auth/LoginForm";
 import { getSession } from "@/lib/server/auth";
-import { defaultLandingPathForRole } from "@/lib/server/authorization";
 
 export default async function LoginPage() {
   const session = await getSession();
   if (session) {
-    redirect(defaultLandingPathForRole(session.user.role));
+    redirect("/");
   }
 
   return (

@@ -177,7 +177,7 @@ export default function ReceivingClient({ suppliers, receipts, lowStockProducts,
   }
 
   return (
-    <div className="mx-auto flex h-[calc(100dvh-4rem)] min-h-0 w-full max-w-[1600px] min-w-0 flex-col gap-4 overflow-hidden px-4 py-5 text-[#30241F] sm:px-6 lg:h-full lg:px-8">
+    <div className="mx-auto flex h-full min-h-[24rem] w-full max-w-[1600px] min-w-0 flex-col gap-4 overflow-hidden px-4 py-5 text-[#30241F] sm:px-6 lg:px-8">
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-3">
         <h1 className="text-[28px] font-bold tracking-tight">รับสินค้าเข้า</h1>
         {tab === "suppliers" ? (

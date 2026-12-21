@@ -1,6 +1,7 @@
 import AppShell from "@/components/layout/AppShell";
 import { requireAuth } from "@/lib/server/auth";
 import { db } from "@/lib/server/db";
+import { getAvailableFeatures } from "@/lib/server/navigation";
 
 export default async function ProtectedLayout({
   children,
@@ -15,7 +16,10 @@ export default async function ProtectedLayout({
   const storeName = settings?.storeName?.trim() || "Marvelle POS";
 
   return (
-    <AppShell user={session.user} storeName={storeName}>
+    <AppShell
+      user={session.user}
+      storeName={storeName}
+      features={getAvailableFeatures(session.user)}>
       {children}
     </AppShell>
   );

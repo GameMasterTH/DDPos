@@ -72,19 +72,18 @@ test("healthcheck, manager setup, cashier RBAC, atomic POS checkout, persistence
   expect(healthJson.status).toBe("ok");
   expect(healthJson.database).toBe("ok");
 
-  // 2. Anonymous user visiting /pos is redirected to /login (without Sidebar)
+  // 2. Anonymous user visiting /pos is redirected to /login
   await page.goto("/pos");
   await expect(page).toHaveURL(/\/login$/);
-  await expect(page.locator("aside")).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "เมนูนำทางหลัก" })).toHaveCount(0);
 
-  // 3. Manager logs in -> lands on /dashboard
+  // 3. Manager logs in and lands on Home
   await page.getByLabel("Username").fill("e2e_manager");
   await page.getByLabel("Password").fill("ManagerPass123!");
   await page.getByRole("button", { name: "Sign In" }).click();
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page).toHaveURL("/");
 
   // 4. Manager adds a product in /products
-  await page.getByRole("button", { name: "สินค้า", exact: true }).click();
   await page.getByRole("link", { name: "รายการสินค้า" }).click();
   await expect(page).toHaveURL(/\/products$/);
   await page.getByRole("tab", { name: "หมวดหมู่" }).click();
@@ -118,10 +117,12 @@ test("healthcheck, manager setup, cashier RBAC, atomic POS checkout, persistence
   await page.getByRole("button", { name: "ออกจากระบบ" }).click();
   await expect(page).toHaveURL(/\/login$/);
 
-  // 6. Cashier logs in -> lands on /pos and sees the product created by Manager
+  // 6. Cashier logs in and opens POS from Home
   await page.getByLabel("Username").fill("e2e_cashier");
   await page.getByLabel("Password").fill("CashierPass123!");
   await page.getByRole("button", { name: "Sign In" }).click();
+  await expect(page).toHaveURL("/");
+  await page.getByRole("link", { name: "POS", exact: true }).click();
   await expect(page).toHaveURL(/\/pos$/);
   await expect(
     page.getByRole("heading", { name: "E2E Pandan Cake" }),
@@ -132,12 +133,12 @@ test("healthcheck, manager setup, cashier RBAC, atomic POS checkout, persistence
   await expect(page).toHaveURL(/\/pos$/);
 
   // 7b. Cashier opens a shift in /shifts before checkout
-  await page.getByRole("link", { name: "กะแคชเชียร์" }).click();
+  await page.getByRole("banner").getByRole("link", { name: "จัดการกะ" }).click();
   await expect(page).toHaveURL(/\/shifts$/);
   await page.getByLabel(/Starting Cash/i).fill("1000");
   await page.getByRole("button", { name: "Open Shift" }).click();
   await expect(page.getByText("OPEN").first()).toBeVisible();
-  await page.getByRole("link", { name: "หน้าขาย (POS)" }).click();
+  await page.getByRole("link", { name: "POS", exact: true }).click();
   await expect(page).toHaveURL(/\/pos$/);
 
   // 8. Cashier adds product, enters cash received ฿200, and checks out
@@ -230,11 +231,13 @@ test("POS category chips, Enter SKU lookup, low-stock guard, clear cart confirm,
     await setupHandle.close();
   }
 
-  // 1. Log in as cashier -> /pos
+  // 1. Log in as cashier and open POS
   await page.goto("/login");
   await page.getByLabel("Username").fill("e2e_pos_cashier");
   await page.getByLabel("Password").fill("CashierPass123!");
   await page.getByRole("button", { name: "Sign In" }).click();
+  await expect(page).toHaveURL("/");
+  await page.getByRole("link", { name: "POS", exact: true }).click();
   await expect(page).toHaveURL(/\/pos$/);
 
   // 2. Verify low-stock badge is visible
@@ -353,15 +356,15 @@ test("cashier shift lifecycle: open shift, cash in, POS sale, and close shift wi
     await setupHandle.close();
   }
 
-  // 1. Log in as cashier -> /pos
+  // 1. Log in as cashier and land on Home
   await page.goto("/login");
   await page.getByLabel("Username").fill("e2e_shift_cashier");
   await page.getByLabel("Password").fill("CashierPass123!");
   await page.getByRole("button", { name: "Sign In" }).click();
-  await expect(page).toHaveURL(/\/pos$/);
+  await expect(page).toHaveURL("/");
 
   // 2. Navigate to /shifts and open a shift with starting cash 1000.00
-  await page.getByRole("link", { name: "กะแคชเชียร์" }).click();
+  await page.getByRole("banner").getByRole("link", { name: "จัดการกะ" }).click();
   await expect(page).toHaveURL(/\/shifts$/);
   await page.getByLabel(/Starting Cash/i).fill("1000.00");
   await page.getByRole("button", { name: "Open Shift" }).click();
@@ -377,11 +380,13 @@ test("cashier shift lifecycle: open shift, cash in, POS sale, and close shift wi
   await page.getByRole("button", { name: "Record Cash Movement" }).click();
   await expect(page.getByText("Change coins")).toBeVisible();
 
-  // 4. Complete a POS sale for 150.00
-  await page.getByRole("link", { name: "หน้าขาย (POS)" }).click();
+  // 4. Complete a POS sale for 150.00 using the mobile cart drawer
+  await page.setViewportSize({ width: 390, height: 740 });
+  await page.getByRole("link", { name: "POS", exact: true }).click();
   await expect(page).toHaveURL(/\/pos$/);
   await page.getByText("Shift Reconciliation Cake").click();
-  await page.getByRole("button", { name: "ชำระเงิน (Checkout)" }).click();
+  await page.getByRole("button", { name: "ดูตะกร้า / ชำระเงิน" }).click();
+  await page.getByRole("dialog", { name: "ตะกร้าสินค้า" }).getByRole("button", { name: "ชำระเงิน (Checkout)" }).click();
   await page.getByLabel("รับเงินสด (บาท ฿)").fill("150");
   await page.getByRole("button", { name: /ยืนยันการชำระเงิน/ }).click();
   const receipt = page.locator("#receipt");
@@ -390,7 +395,7 @@ test("cashier shift lifecycle: open shift, cash in, POS sale, and close shift wi
   await receipt.getByRole("button", { name: "Close" }).click();
 
   // 5. Return to /shifts, verify Expected Cash is ฿1,350.00, and close shift
-  await page.getByRole("link", { name: "กะแคชเชียร์" }).click();
+  await page.getByRole("banner").getByRole("link", { name: "จัดการกะ" }).click();
   await expect(page).toHaveURL(/\/shifts$/);
   await expect(page.getByText("฿1,350.00").first()).toBeVisible();
 
@@ -429,7 +434,7 @@ test("category table scroll, rename, deactivation and product edit retention", a
   await page.getByLabel("Username").fill("e2e_manager");
   await page.getByLabel("Password").fill("ManagerPass123!");
   await page.getByRole("button", { name: "Sign In" }).click();
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page).toHaveURL("/");
   await page.goto("/products");
   const tab = page.getByRole("tab", { name: "หมวดหมู่" });
   await tab.click();

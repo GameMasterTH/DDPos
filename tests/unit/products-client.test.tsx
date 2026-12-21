@@ -273,7 +273,7 @@ describe("ProductsClient redesign", () => {
     expect(screen.getByText("ไม่พบสินค้าที่ตรงกับตัวกรอง")).toBeTruthy();
   });
 
-  it("uses viewport-fit flex layout with independent table scroll container and sticky header", () => {
+  it("fits the workspace with an independent table scroll container and sticky header", () => {
     const { container } = render(
       <ProductsClient
         categories={categories}
@@ -288,10 +288,8 @@ describe("ProductsClient redesign", () => {
 
     const root = container.firstElementChild as HTMLElement;
     expect(root.className).toContain("flex-col");
-    expect(root.className).toContain("md:h-[calc(100dvh-4rem)]");
+    expect(root.className).toContain("md:h-full");
     expect(root.className).toContain("md:overflow-hidden");
-    expect(root.className).toContain("lg:h-full");
-    expect(root.className).toContain("lg:overflow-hidden");
 
     const scrollRegion = screen.getByRole("region", { name: "ตารางรายการสินค้า" });
     expect(scrollRegion.getAttribute("tabindex")).toBe("0");

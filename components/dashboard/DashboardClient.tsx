@@ -164,7 +164,7 @@ export default function DashboardClient({
   const topProducts = summary.topSellingProductsToday.slice(0, 3);
 
   return (
-    <div className="flex flex-col gap-3 p-4 sm:p-5 lg:h-full lg:min-h-0 lg:overflow-hidden">
+    <div className="flex flex-col gap-3 p-4 sm:p-5 xl:h-full xl:min-h-[42rem]">
       {/* Header */}
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <div>

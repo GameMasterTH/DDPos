@@ -615,7 +615,7 @@ export default function PosClient({
   const firstActivePromo = activePromotions.find((p) => p.active);
 
   return (
-    <div className="relative flex flex-col lg:h-full lg:overflow-hidden">
+    <div className="relative flex h-full flex-col lg:min-h-[36rem]">
       <h1 className="sr-only">{storeName} หน้าขาย (POS)</h1>
 
       {/* Screen-reader live region for cart updates */}
@@ -624,11 +624,11 @@ export default function PosClient({
       </div>
 
       {/* Main 2-column POS Workspace */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_clamp(340px,28vw,440px)]">
+      <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_clamp(340px,28vw,440px)]">
         {/* Left/Center Catalog Workspace */}
         <section
           aria-label="รายการสินค้า"
-          className="@container flex min-h-0 min-w-0 flex-col px-4 pt-3 pb-28 sm:px-6 lg:h-full lg:overflow-hidden lg:pb-3">
+          className="@container flex min-h-0 min-w-0 flex-col overflow-y-auto px-4 py-3 sm:px-6 lg:overflow-y-hidden">
           {/* Shift Status Banner (shown only when relevant) */}
           {(openShift || userRole === "CASHIER") && (
             <div className="mb-2.5 shrink-0">
@@ -787,8 +787,8 @@ export default function PosClient({
               </button>
             </div>
           ) : (
-            <div className="flex min-h-0 flex-1 flex-col">
-              <div className="min-h-0 flex-1">
+            <div className="flex flex-col lg:min-h-0 lg:flex-1">
+              <div className="lg:min-h-0 lg:flex-1">
                 <div className="pos-product-grid">
                   {paginatedProducts.map((product) => {
                     const outOfStock = product.stockQty <= 0;
@@ -1181,9 +1181,9 @@ export default function PosClient({
         </aside>
       </div>
 
-      {/* Sticky Bottom Cart Bar (Mobile & Tablet < 1024px) */}
+      {/* Mobile cart summary above the application navigation */}
       {!isCartDrawerOpen && (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#E5DFD9] bg-white px-4 py-3 shadow-[0_-4px_16px_rgb(48_36_31/8%)] lg:hidden">
+        <div className="shrink-0 border-t border-border-warm bg-surface px-4 py-2.5 shadow-[0_-4px_16px_rgb(48_36_31/8%)] lg:hidden">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs font-medium text-[#71665F] tabular-nums">
@@ -1197,7 +1197,7 @@ export default function PosClient({
               ref={cartTriggerRef}
               type="button"
               onClick={() => setIsCartDrawerOpen(true)}
-              className="inline-flex min-h-[48px] shrink-0 cursor-pointer items-center gap-2 rounded-[12px] bg-[#793E25] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#65321E]">
+              className="inline-flex min-h-[48px] shrink-0 cursor-pointer items-center gap-2 rounded-[12px] bg-[#793E25] px-3 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#65321E] sm:px-5">
               <ShoppingCart size={18} strokeWidth={2} aria-hidden="true" />
               <span>ดูตะกร้า / ชำระเงิน</span>
             </button>
