@@ -11,7 +11,7 @@ export default async function ProtectedLayout({
   const session = await requireAuth();
   const settings = await db.storeSettings.findUnique({
     where: { id: "default" },
-    select: { storeName: true },
+    select: { storeName: true, branchName: true },
   });
   const storeName = settings?.storeName?.trim() || "Marvelle POS";
 
@@ -19,6 +19,7 @@ export default async function ProtectedLayout({
     <AppShell
       user={session.user}
       storeName={storeName}
+      branchName={settings?.branchName ?? ""}
       features={getAvailableFeatures(session.user)}>
       {children}
     </AppShell>

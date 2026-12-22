@@ -192,6 +192,171 @@ body {
   box-shadow: 0 4px 24px rgb(48 36 31 / 6%);
 }
 
+.app-shell {
+  --bottom-nav-curve-scale: 0.36;
+  --bottom-nav-curve-height: calc(60px * var(--bottom-nav-curve-scale));
+  --bottom-nav-pos-size: 42px;
+  --bottom-nav-pos-lift: 17px;
+  --bottom-nav-item-height: 48px;
+  --bottom-nav-items-width: 48rem;
+  --bottom-nav-padding: 6px;
+  --bottom-nav-font-size: 11px;
+  --bottom-nav-icon-size: 19px;
+}
+
+@media (min-width: 1440px) and (min-height: 850px) {
+  .app-shell {
+    --bottom-nav-curve-scale: 0.7;
+    --bottom-nav-pos-size: 82px;
+    --bottom-nav-pos-lift: 44px;
+    --bottom-nav-item-height: 76px;
+    --bottom-nav-items-width: 72rem;
+    --bottom-nav-padding: 8px;
+    --bottom-nav-font-size: 13px;
+    --bottom-nav-icon-size: 23px;
+  }
+}
+
+@media (min-width: 1800px) and (min-height: 960px) {
+  .app-shell {
+    --bottom-nav-curve-scale: 1;
+    --bottom-nav-pos-size: 116px;
+    --bottom-nav-pos-lift: 65px;
+    --bottom-nav-item-height: 112px;
+    --bottom-nav-items-width: 100rem;
+    --bottom-nav-padding: 10px;
+    --bottom-nav-font-size: 14px;
+    --bottom-nav-icon-size: 26px;
+  }
+}
+
+.bottom-nav-curve {
+  position: absolute;
+  inset: calc(-1 * var(--bottom-nav-curve-height)) auto auto 50%;
+  width: calc(300px * var(--bottom-nav-curve-scale));
+  height: calc(64px * var(--bottom-nav-curve-scale));
+  transform: translateX(-50%);
+  pointer-events: none;
+  filter: drop-shadow(0 -1px 0 var(--color-border));
+}
+
+.bottom-nav-curve::before {
+  content: "";
+  display: block;
+  width: 300px;
+  height: 64px;
+  background: var(--color-background);
+  clip-path: path("M0 60 C53 60 60 1 150 1 S247 60 300 60 V64 H0 Z");
+  transform: scale(var(--bottom-nav-curve-scale));
+  transform-origin: top left;
+}
+
+.bottom-nav-items {
+  max-width: var(--bottom-nav-items-width);
+  padding-block: var(--bottom-nav-padding);
+}
+
+.bottom-nav-link {
+  height: 100%;
+  min-height: var(--bottom-nav-item-height);
+  justify-content: center;
+  font-size: var(--bottom-nav-font-size);
+}
+
+.bottom-nav-pos-link {
+  margin: calc(-1 * var(--bottom-nav-pos-lift)) auto 0;
+  width: 100%;
+  max-width: calc(var(--bottom-nav-pos-size) + 20px);
+  height: calc(100% + var(--bottom-nav-pos-lift));
+  justify-content: flex-start;
+  gap: 4px;
+}
+
+.bottom-nav-pos-button {
+  width: var(--bottom-nav-pos-size);
+  height: var(--bottom-nav-pos-size);
+  border-radius: 50%;
+  background: #f3d3ad;
+  transition: background-color 150ms ease;
+}
+
+.bottom-nav-pos-link:hover .bottom-nav-pos-button {
+  background: #efc28f;
+}
+
+.pos-terminal {
+  --terminal-line: max(1px, calc(var(--bottom-nav-pos-size) * 0.017));
+  display: grid;
+  grid-template-rows: 0.45fr 1.4fr 2fr;
+  gap: 8%;
+  width: 53%;
+  height: 91%;
+  padding: 7% 6% 8%;
+  transform: rotate(12deg);
+  border: var(--terminal-line) solid #483326;
+  border-radius: 18% / 11%;
+  background: linear-gradient(115deg, #f2ac70 0%, #df8951 55%, #cf7440 100%);
+  box-shadow: calc(var(--bottom-nav-pos-size) * 0.035) calc(var(--bottom-nav-pos-size) * 0.02) #75442b;
+}
+
+.pos-terminal-slot {
+  width: 70%;
+  justify-self: center;
+  align-self: center;
+  height: 55%;
+  border-radius: 999px;
+  background: #75452d;
+}
+
+.pos-terminal-screen {
+  display: grid;
+  place-items: center;
+  border: var(--terminal-line) solid #604d39;
+  border-radius: 12%;
+  background: #fff0cf;
+}
+
+.pos-terminal-screen::before {
+  content: "";
+  width: 53%;
+  height: 31%;
+  border-block: 1px solid #687657;
+}
+
+.pos-terminal-keypad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(4, 1fr);
+  gap: max(1px, calc(var(--bottom-nav-pos-size) * 0.011));
+}
+
+.pos-terminal-keypad > span {
+  border-radius: 24%;
+  background: #fff0cf;
+  box-shadow: inset 0 -1px rgb(72 51 38 / 33%);
+}
+
+.pos-terminal-keypad > span:nth-last-child(3) {
+  background: #994439;
+}
+
+.pos-terminal-keypad > span:nth-last-child(2) {
+  background: #f4bf79;
+}
+
+.pos-terminal-keypad > span:last-child {
+  background: #436d57;
+}
+
+.bottom-nav-icon {
+  height: calc(var(--bottom-nav-icon-size) + 8px);
+}
+
+.bottom-nav-icon svg {
+  width: var(--bottom-nav-icon-size);
+  height: var(--bottom-nav-icon-size);
+}
+
 @media print {
   body * {
     visibility: hidden;

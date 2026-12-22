@@ -1,46 +1,33 @@
+import Image from "next/image";
 import Link from "next/link";
-import { ArrowUpRight, ChevronRight } from "lucide-react";
 import { navigation, type Feature } from "./navigation";
 
 const storeOperations = ["shifts", "transactions", "products"] as const;
 const storeManagement = ["dashboard", "reports", "promotions", "settings"] as const;
 
-const descriptions: Record<Feature, string> = {
-  pos: "ขายสินค้าและชำระเงิน",
-  receiving: "สต็อกสินค้า เอกสารรับเข้า และผู้จำหน่าย",
-  shifts: "เปิดกะ ปิดกะ และบันทึกเงินสด",
-  transactions: "ค้นหารายการขายและใบเสร็จ",
-  products: "จัดการรายการสินค้าและหมวดหมู่",
-  dashboard: "ดูยอดขายวันนี้และสถานะสต็อก",
-  reports: "ดูรายงานตามช่วงเวลาและส่งออก CSV",
-  promotions: "สร้างและจัดการโปรโมชัน",
-  settings: "ข้อมูลร้าน ใบเสร็จ และบัญชีพนักงาน",
-};
+function MenuIllustration({ feature, primary = false }: { feature: Feature; primary?: boolean }) {
+  return (
+    <Image
+      src={`/menu/${feature}.webp`}
+      alt=""
+      width={192}
+      height={192}
+      loading={primary ? "eager" : "lazy"}
+      unoptimized
+      className="size-14 shrink-0 object-contain sm:size-20"
+    />
+  );
+}
 
 function PrimaryAction({ feature }: { feature: Feature }) {
-  const { href, label, icon: Icon } = navigation[feature];
-  const isPos = feature === "pos";
+  const { href, label } = navigation[feature];
 
   return (
     <Link
       href={href}
-      className={`flex min-h-28 items-center justify-between gap-3 rounded-2xl border px-4 py-4 shadow-sm transition-colors sm:min-h-36 sm:px-6 ${
-        isPos
-          ? "border-primary bg-primary text-white hover:bg-primary-hover"
-          : "border-border-warm bg-surface text-ink hover:border-primary/40 hover:bg-canvas"
-      }`}>
-      <div className="min-w-0">
-        <span className="flex items-center gap-2 text-lg font-bold sm:text-2xl">
-          {label}
-          <ArrowUpRight size={16} aria-hidden="true" className="shrink-0 opacity-70" />
-        </span>
-        <span className={`mt-1 block text-sm ${isPos ? "text-white/90" : "text-muted"}`}>
-          {descriptions[feature]}
-        </span>
-      </div>
-      <span className={`flex size-14 shrink-0 items-center justify-center rounded-2xl sm:size-[72px] ${isPos ? "bg-white/15 text-white" : "bg-surface-warm text-primary"}`}>
-        <Icon aria-hidden="true" strokeWidth={1.6} className="size-7 sm:size-9" />
-      </span>
+      className="flex min-h-20 items-center justify-between gap-3 rounded-xl border border-border-warm bg-surface px-4 py-2.5 text-lg font-bold text-ink shadow-sm transition-colors hover:border-primary/40 hover:bg-surface-warm/40 active:bg-surface-warm sm:min-h-28 sm:px-7 sm:text-[22px]">
+      <span>{label}</span>
+      <MenuIllustration feature={feature} primary />
     </Link>
   );
 }
@@ -48,29 +35,24 @@ function PrimaryAction({ feature }: { feature: Feature }) {
 function FeatureGrid({ title, features, columns }: {
   title: string;
   features: readonly Feature[];
-  columns: string;
+  columns: 2 | 3;
 }) {
   if (features.length === 0) return null;
 
+  const layout = features.length === 1
+    ? "max-w-44 grid-cols-1"
+    : columns === 3 ? "grid-cols-3" : "max-w-[44rem] grid-cols-2";
+
   return (
-    <section>
-      <h2 className="mb-2.5 text-base font-bold text-ink sm:text-lg">{title}</h2>
-      <ul className={`grid grid-cols-2 gap-2.5 sm:gap-3 ${columns}`}>
+    <section aria-label={title}>
+      <ul className={`mx-auto grid w-full gap-x-1 gap-y-2 sm:gap-y-4 ${layout}`}>
         {features.map((feature) => {
-          const { href, label, icon: Icon } = navigation[feature];
+          const { href, label } = navigation[feature];
           return (
             <li key={feature} className="min-w-0">
-              <Link href={href} className="group flex h-full flex-col items-start gap-2.5 rounded-2xl border border-border-warm bg-surface p-3 shadow-sm transition-colors hover:border-primary/40 hover:bg-canvas sm:p-4">
-                <div className="flex w-full items-center justify-between gap-2">
-                  <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-surface-warm text-primary">
-                    <Icon size={20} strokeWidth={1.8} aria-hidden="true" />
-                  </span>
-                  <ChevronRight size={16} aria-hidden="true" className="shrink-0 text-muted transition-colors group-hover:text-primary" />
-                </div>
-                <div>
-                  <span className="block text-sm font-semibold text-ink sm:text-base">{label}</span>
-                  <span className="mt-0.5 block text-xs leading-relaxed text-muted">{descriptions[feature]}</span>
-                </div>
+              <Link href={href} className="mx-auto flex h-full max-w-44 flex-col items-center gap-1.5 rounded-xl px-1 py-2 text-center text-sm font-semibold text-ink transition-colors hover:bg-surface-warm/60 hover:text-primary active:bg-surface-warm sm:gap-2 sm:px-3 sm:py-3 sm:text-base">
+                <MenuIllustration feature={feature} />
+                <span>{label}</span>
               </Link>
             </li>
           );
@@ -94,12 +76,12 @@ export default function MainMenu({ features }: { features: readonly Feature[] })
       <FeatureGrid
         title="งานหน้าร้าน"
         features={storeOperations.filter((feature) => features.includes(feature) && !primary.includes(feature))}
-        columns="sm:grid-cols-3"
+        columns={3}
       />
       <FeatureGrid
         title="บริหารร้าน"
         features={storeManagement.filter((feature) => features.includes(feature))}
-        columns="lg:grid-cols-4"
+        columns={2}
       />
     </div>
   );

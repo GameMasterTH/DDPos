@@ -56,6 +56,7 @@ model User {
   voidedSales        Sale[]              @relation("SaleVoidedBy")
   inventoryMovements InventoryMovement[]
   auditLogs          AuditLog[]
+  notificationReads  NotificationRead[]
   cashierShifts        Shift[]        @relation("ShiftCashier")
   closedShifts         Shift[]        @relation("ShiftClosedBy")
   cashMovements        CashMovement[]
@@ -252,6 +253,7 @@ model Payment {
 model StoreSettings {
   id            String   @id @default("default")
   storeName     String
+  branchName    String   @default("")
   address       String   @default("")
   contact       String   @default("")
   currency      String   @default("THB")
@@ -269,9 +271,21 @@ model AuditLog {
   entityId   String
   metadata   Json?
   createdAt  DateTime @default(now())
+  notificationReads NotificationRead[]
 
   @@index([createdAt])
   @@index([entityType, entityId])
+}
+
+model NotificationRead {
+  userId    String
+  auditId   String
+  readAt    DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  audit     AuditLog @relation(fields: [auditId], references: [id], onDelete: Cascade)
+
+  @@id([userId, auditId])
+  @@index([auditId])
 }
 
 model Supplier {

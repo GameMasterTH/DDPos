@@ -5,8 +5,10 @@ import { listActiveProductsForPos } from "@/modules/products/service";
 import { listActivePromotionsForPos } from "@/modules/promotions/service";
 import { getCurrentOpenShift } from "@/modules/shifts/service";
 
-export default async function PosPage() {
+export default async function PosPage({ searchParams }: { searchParams: Promise<{ search?: string }> }) {
   const session = await requireAuth();
+  const { search } = await searchParams;
+  const initialSearch = typeof search === "string" ? search.trim().slice(0, 100) : "";
   const [products, openShift, activePromotions, settings] = await Promise.all([
     listActiveProductsForPos(db, session.user),
     getCurrentOpenShift(db, session.user),
@@ -19,6 +21,7 @@ export default async function PosPage() {
 
   return (
     <PosClient
+      initialSearch={initialSearch}
       initialProducts={products.map((p) => ({
         id: p.id,
         sku: p.sku,

@@ -11,6 +11,7 @@ import {
 export interface StoreSettingsDTO {
   id: string;
   storeName: string;
+  branchName: string;
   address: string;
   contact: string;
   currency: string;
@@ -99,6 +100,7 @@ export async function updateStoreSettings(
       where: { id: "default" },
       update: {
         storeName: input.storeName,
+        ...(input.branchName !== undefined ? { branchName: input.branchName } : {}),
         address: input.address,
         contact: input.contact,
         receiptFooter: input.receiptFooter,
@@ -108,6 +110,7 @@ export async function updateStoreSettings(
       create: {
         id: "default",
         storeName: input.storeName,
+        branchName: input.branchName ?? "",
         address: input.address,
         contact: input.contact,
         receiptFooter: input.receiptFooter,
@@ -124,6 +127,7 @@ export async function updateStoreSettings(
         entityId: "default",
         metadata: {
           storeName: updated.storeName,
+          branchName: updated.branchName,
           timezone: updated.timezone,
           currency: updated.currency,
         },

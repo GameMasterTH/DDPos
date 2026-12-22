@@ -14,6 +14,7 @@ export default function StoreSettingsPanel({
 }: StoreSettingsPanelProps) {
   const router = useRouter();
   const [storeName, setStoreName] = useState(initialSettings.storeName);
+  const [branchName, setBranchName] = useState(initialSettings.branchName);
   const [address, setAddress] = useState(initialSettings.address);
   const [contact, setContact] = useState(initialSettings.contact);
   const [receiptFooter, setReceiptFooter] = useState(
@@ -37,6 +38,7 @@ export default function StoreSettingsPanel({
     startTransition(async () => {
       const res = await updateStoreSettingsAction({
         storeName,
+        branchName,
         address,
         contact,
         receiptFooter,
@@ -90,6 +92,19 @@ export default function StoreSettingsPanel({
               required
               value={storeName}
               onChange={(e) => setStoreName(e.target.value)}
+              disabled={isPending}
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="branch-name" className="block text-sm font-medium mb-1">ชื่อสาขา</label>
+            <input
+              id="branch-name"
+              type="text"
+              maxLength={120}
+              value={branchName}
+              onChange={(e) => setBranchName(e.target.value)}
               disabled={isPending}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
             />

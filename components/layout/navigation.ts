@@ -11,6 +11,8 @@ import {
   Tag,
 } from "lucide-react";
 
+export const appName = "Marvelle POS";
+
 export const navigation = {
   home: { href: "/", label: "หน้าหลัก", icon: Home },
   pos: { href: "/pos", label: "หน้าขาย (POS)", shortLabel: "POS", icon: ShoppingCart },

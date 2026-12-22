@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist_Mono, Noto_Sans_Thai } from "next/font/google";
+import { appName } from "@/components/layout/navigation";
 import "./globals.css";
 
 const notoSansThai = Noto_Sans_Thai({
@@ -15,7 +16,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Marvelle POS",
+  title: appName,
   description: "ระบบขายหน้าร้านสำหรับร้านเบเกอรี่",
 };
 

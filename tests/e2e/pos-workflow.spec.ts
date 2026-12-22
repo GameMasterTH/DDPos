@@ -1,11 +1,17 @@
 import "dotenv/config";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { hashPassword } from "../../lib/server/password";
 import { createCliDb } from "../../prisma/cli-db";
 
 const TEST_DB_URL = process.env.TEST_DATABASE_URL;
 if (!TEST_DB_URL) {
   throw new Error("TEST_DATABASE_URL is required for E2E tests.");
+}
+
+async function openProfile(page: Page) {
+  const header = page.getByRole("banner");
+  await header.getByLabel("บัญชีผู้ใช้").click();
+  return header;
 }
 
 test.beforeEach(async () => {
@@ -114,7 +120,7 @@ test("healthcheck, manager setup, cashier RBAC, atomic POS checkout, persistence
   await page.getByRole("button", { name: "+ Create User" }).click();
   await expect(page.getByText('Created cashier account "e2e_cashier".')).toBeVisible();
 
-  await page.getByRole("button", { name: "ออกจากระบบ" }).click();
+  await (await openProfile(page)).getByRole("button", { name: "ออกจากระบบ" }).click();
   await expect(page).toHaveURL(/\/login$/);
 
   // 6. Cashier logs in and opens POS from Home
@@ -133,7 +139,7 @@ test("healthcheck, manager setup, cashier RBAC, atomic POS checkout, persistence
   await expect(page).toHaveURL(/\/pos$/);
 
   // 7b. Cashier opens a shift in /shifts before checkout
-  await page.getByRole("banner").getByRole("link", { name: "จัดการกะ" }).click();
+  await (await openProfile(page)).getByRole("link", { name: "จัดการกะ" }).click();
   await expect(page).toHaveURL(/\/shifts$/);
   await page.getByLabel(/Starting Cash/i).fill("1000");
   await page.getByRole("button", { name: "Open Shift" }).click();
@@ -364,7 +370,7 @@ test("cashier shift lifecycle: open shift, cash in, POS sale, and close shift wi
   await expect(page).toHaveURL("/");
 
   // 2. Navigate to /shifts and open a shift with starting cash 1000.00
-  await page.getByRole("banner").getByRole("link", { name: "จัดการกะ" }).click();
+  await (await openProfile(page)).getByRole("link", { name: "จัดการกะ" }).click();
   await expect(page).toHaveURL(/\/shifts$/);
   await page.getByLabel(/Starting Cash/i).fill("1000.00");
   await page.getByRole("button", { name: "Open Shift" }).click();
@@ -395,7 +401,7 @@ test("cashier shift lifecycle: open shift, cash in, POS sale, and close shift wi
   await receipt.getByRole("button", { name: "Close" }).click();
 
   // 5. Return to /shifts, verify Expected Cash is ฿1,350.00, and close shift
-  await page.getByRole("banner").getByRole("link", { name: "จัดการกะ" }).click();
+  await (await openProfile(page)).getByRole("link", { name: "จัดการกะ" }).click();
   await expect(page).toHaveURL(/\/shifts$/);
   await expect(page.getByText("฿1,350.00").first()).toBeVisible();
 

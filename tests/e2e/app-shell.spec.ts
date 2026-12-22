@@ -13,8 +13,9 @@ async function signIn(page: Page, role: "MANAGER" | "CASHIER") {
   const db = createCliDb(testDbUrl);
   const username = "shell_" + randomUUID().slice(0, 8);
   const password = "ShellTest123!";
+  let user: { id: string; username: string };
   try {
-    await db.prisma.user.create({ data: { username, passwordHash: await hashPassword(password), role } });
+    user = await db.prisma.user.create({ data: { username, passwordHash: await hashPassword(password), role } });
   } finally {
     await db.close();
   }
@@ -35,6 +36,7 @@ async function signIn(page: Page, role: "MANAGER" | "CASHIER") {
   await page.goto("/login");
   await expect(page).toHaveURL("/");
   await expect(page.getByRole("heading", { name: "เมนูหลัก" })).toBeVisible();
+  return user;
 }
 
 test("manager can open every feature from Home and switch core routes from the bottom navigation", async ({ page }, testInfo) => {
@@ -63,6 +65,11 @@ test("manager can open every feature from Home and switch core routes from the b
   await expect(page).toHaveURL("/");
   await expect(main.getByRole("heading", { name: "เมนูหลัก" })).toBeVisible();
   await expect(main.getByRole("link")).toHaveCount(9);
+  const illustrations = main.locator('a img[src^="/menu/"][alt=""]');
+  await expect(illustrations).toHaveCount(9);
+  await expect.poll(() => illustrations.evaluateAll((images) => images.every((image) =>
+    image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0,
+  ))).toBe(true);
   await expect(home).toHaveAttribute("aria-current", "page");
   await expect(nav.getByRole("link")).toHaveCount(5);
 
@@ -77,12 +84,46 @@ test("manager can open every feature from Home and switch core routes from the b
     await home.click();
   }
 
-  for (const viewport of [{ width: 320, height: 600 }, { width: 768, height: 900 }, { width: 1440, height: 900 }]) {
+  const layouts = [
+    { viewport: { width: 320, height: 600 }, curveWidth: 108, posSize: 42 },
+    { viewport: { width: 568, height: 360 }, curveWidth: 108, posSize: 42 },
+    { viewport: { width: 768, height: 900 }, curveWidth: 108, posSize: 42 },
+    { viewport: { width: 1440, height: 900 }, curveWidth: 210, posSize: 82 },
+    { viewport: { width: 1920, height: 720 }, curveWidth: 108, posSize: 42 },
+    { viewport: { width: 1920, height: 1080 }, curveWidth: 300, posSize: 116 },
+  ];
+  for (const { viewport, curveWidth, posSize } of layouts) {
     await page.setViewportSize(viewport);
     await expect(nav).toBeInViewport({ ratio: 1 });
     await expect.poll(() => main.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
-    await page.screenshot({ path: testInfo.outputPath(`home-${viewport.width}.png`) });
+    const curve = nav.locator(".bottom-nav-curve");
+    const posButton = nav.getByRole("link", { name: "POS", exact: true }).locator(".bottom-nav-pos-button");
+    await expect(nav).toHaveCSS("padding-top", "0px");
+    await expect(curve).toHaveCSS("width", `${curveWidth}px`);
+    await expect(posButton).toHaveCSS("width", `${posSize}px`);
+    await expect(posButton).toBeInViewport({ ratio: 1 });
+    const [workspace, bar, button, curveBox] = await Promise.all([main.boundingBox(), nav.boundingBox(), posButton.boundingBox(), curve.boundingBox()]);
+    expect(workspace!.y + workspace!.height).toBeCloseTo(bar!.y, 0);
+    expect(button!.x + button!.width / 2).toBeCloseTo(viewport.width / 2, 0);
+    expect(curveBox!.y).toBeCloseTo(bar!.y - curveWidth / 5, 0);
+    expect(button!.y).toBeGreaterThanOrEqual(curveBox!.y);
+    expect(button!.y).toBeLessThan(bar!.y);
+    const edgesAreReachable = await main.evaluate((element, { width, y }) =>
+      [24, width - 24].every((x) => element.contains(document.elementFromPoint(x, y))),
+      { width: viewport.width, y: bar!.y - 2 },
+    );
+    expect(edgesAreReachable).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath(`home-${viewport.width}x${viewport.height}.png`) });
   }
+
+  await nav.getByRole("link", { name: "POS", exact: true }).click();
+  await expect(page).toHaveURL("/pos");
+  const checkout = main.getByRole("button", { name: "ชำระเงิน (Checkout)" });
+  await expect(checkout).toBeInViewport({ ratio: 1 });
+  const [checkoutBox, desktopNavBox] = await Promise.all([checkout.boundingBox(), nav.boundingBox()]);
+  expect(checkoutBox!.y + checkoutBox!.height).toBeLessThanOrEqual(desktopNavBox!.y);
+  await home.click();
+  await expect(page).toHaveURL("/");
 
   await home.focus();
   await page.keyboard.press("Tab");
@@ -90,11 +131,14 @@ test("manager can open every feature from Home and switch core routes from the b
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL("/transactions");
   await page.goBack();
+  await expect(page).toHaveURL("/");
   await expect(home).toHaveAttribute("aria-current", "page");
 
   const header = page.getByRole("banner");
+  await header.getByLabel("บัญชีผู้ใช้").click();
   await header.getByRole("link", { name: "จัดการกะ" }).click();
   await expect(page).toHaveURL("/shifts");
+  await header.getByLabel("บัญชีผู้ใช้").click();
   await expect(header.getByRole("link", { name: "จัดการกะ" })).toHaveAttribute("aria-current", "page");
   await header.getByRole("button", { name: "ออกจากระบบ" }).click();
   await expect(page).toHaveURL("/login");
@@ -111,11 +155,14 @@ test("cashier navigation respects permissions and leaves room for the mobile car
   await nav.getByRole("link", { name: "POS", exact: true }).click();
   await expect(page).toHaveURL("/pos");
   await expect(nav.getByRole("link", { name: "POS", exact: true })).toHaveAttribute("aria-current", "page");
-  await expect(cart).toBeInViewport({ ratio: 1 });
-  await expect(nav).toBeInViewport({ ratio: 1 });
-  const cartBox = await cart.boundingBox();
-  const navBox = await nav.boundingBox();
-  expect(cartBox!.y + cartBox!.height).toBeLessThanOrEqual(navBox!.y);
+  for (const viewport of [{ width: 740, height: 360 }, { width: 568, height: 360 }, { width: 320, height: 600 }]) {
+    await page.setViewportSize(viewport);
+    await expect(cart).toBeInViewport({ ratio: 1 });
+    await expect(nav).toBeInViewport({ ratio: 1 });
+    const [cartBox, navBox, curveBox] = await Promise.all([cart.boundingBox(), nav.boundingBox(), nav.locator(".bottom-nav-curve").boundingBox()]);
+    expect(cartBox!.y + cartBox!.height).toBeLessThanOrEqual(navBox!.y);
+    expect(cartBox!.x >= curveBox!.x + curveBox!.width || cartBox!.y + cartBox!.height <= curveBox!.y + 1).toBe(true);
+  }
   await cart.click();
   const drawer = page.getByRole("dialog", { name: "ตะกร้าสินค้า" });
   await expect(drawer).toBeVisible();
@@ -123,7 +170,7 @@ test("cashier navigation respects permissions and leaves room for the mobile car
   await expect(drawer).toHaveCount(0);
   await expect(cart).toBeFocused();
 
-  await nav.getByRole("link", { name: "หน้าหลัก" }).click();
+  await nav.getByRole("link", { name: "หน้าหลัก" }).press("Enter");
   const hubLinks = page.getByRole("main").getByRole("link");
   await expect(hubLinks).toHaveCount(3);
   await expect(nav.getByRole("link")).toHaveCount(3);
@@ -139,8 +186,97 @@ test("cashier navigation respects permissions and leaves room for the mobile car
     await expect(page).toHaveURL("/pos");
   }
 
+  await page.getByLabel("บัญชีผู้ใช้").click();
   await page.getByRole("button", { name: "ออกจากระบบ" }).click();
   await expect(page).toHaveURL("/login");
   await page.goto("/");
   await expect(page).toHaveURL("/login");
+});
+
+test("top bar searches real data, saves branch context and persists scoped notification reads", async ({ page }) => {
+  const testDbUrl = process.env.TEST_DATABASE_URL;
+  if (!testDbUrl || new URL(testDbUrl).pathname !== "/ddpos_test") throw new Error("Requires isolated ddpos_test.");
+  const { prisma, close } = createCliDb(testDbUrl);
+  const suffix = randomUUID().slice(0, 8);
+  const branch = `สาขาทดสอบ ${suffix}`;
+  const sku = `HEADER-${suffix}`;
+  const hiddenSku = `INACTIVE-${suffix}`;
+  const managerInvoice = `MGR-${suffix}`;
+  const initialStore = await prisma.storeSettings.findUnique({ where: { id: "default" } });
+  const header = page.getByRole("banner");
+
+  try {
+    expect((await page.request.get("/api/global-search?q=pos")).status()).toBe(401);
+    expect((await page.request.get("/api/notifications")).status()).toBe(401);
+    expect((await page.request.post("/api/notifications", { data: { id: suffix } })).status()).toBe(401);
+    const manager = await signIn(page, "MANAGER");
+    const category = await prisma.category.create({ data: { name: `Header ${suffix}` } });
+    for (const [productSku, active] of [[sku, true], [hiddenSku, false]] as const) {
+      await prisma.product.create({ data: { sku: productSku, name: productSku, categoryId: category.id, active, priceMinor: 7500, stockQty: 5 } });
+    }
+    await prisma.sale.create({ data: {
+      invoiceNo: managerInvoice, requestId: suffix, requestFingerprint: suffix, cashierId: manager.id,
+      cashierNameSnapshot: manager.username, storeSnapshot: {}, totalMinor: 7500,
+    } });
+    const receivingEvent = await prisma.auditLog.create({ data: {
+      actorId: manager.id, action: "STOCK_RECEIPT_POSTED", entityType: "StockReceipt", entityId: suffix,
+    } });
+
+    await page.goto("/settings");
+    await page.getByLabel("ชื่อสาขา").fill(branch);
+    await page.getByRole("button", { name: "Save Store Settings" }).click();
+    await expect(header.getByText(branch, { exact: true })).toBeVisible();
+    await page.reload();
+    await expect(header.getByText(branch, { exact: true })).toBeVisible();
+
+    await header.getByRole("button", { name: "ค้นหาทั่วระบบ", exact: true }).click();
+    const search = page.getByRole("dialog", { name: "ค้นหาทั่วระบบ" });
+    const input = search.getByRole("searchbox");
+    await expect(input).toBeFocused();
+    await input.fill(managerInvoice);
+    await expect(search.getByRole("link", { name: managerInvoice })).toBeVisible();
+    await input.press("Enter");
+    await expect(page).toHaveURL(`/transactions?invoice=${managerInvoice}`);
+
+    const bell = header.getByRole("button", { name: /การแจ้งเตือน/ });
+    await expect(bell).toHaveAccessibleName(/ยังไม่อ่าน/);
+    await bell.click();
+    const notifications = page.getByRole("dialog", { name: "การแจ้งเตือน" });
+    const markRead = notifications.getByRole("button", { name: /ทำเครื่องหมายว่าอ่านแล้ว บันทึกรับสินค้าเข้าสต็อกแล้ว/ }).first();
+    await markRead.click();
+    await expect.poll(() => prisma.notificationRead.findUnique({ where: { userId_auditId: { userId: manager.id, auditId: receivingEvent.id } } })).not.toBeNull();
+    await page.reload();
+    await bell.click();
+    await expect(notifications.getByRole("link", { name: /บันทึกรับสินค้าเข้าสต็อกแล้ว/ }).first()).toBeVisible();
+    const persisted = await (await page.request.get("/api/notifications")).json();
+    expect(persisted.find((item: { id: string }) => item.id === receivingEvent.id)?.read).toBe(true);
+    await page.keyboard.press("Escape");
+    await header.getByLabel("บัญชีผู้ใช้").click();
+    await header.getByRole("button", { name: "ออกจากระบบ" }).click();
+    await expect(page).toHaveURL("/login");
+
+    await page.setViewportSize({ width: 320, height: 600 });
+    const cashier = await signIn(page, "CASHIER");
+    const shiftEvent = await prisma.auditLog.create({ data: {
+      actorId: cashier.id, action: "SHIFT_OPENED", entityType: "Shift", entityId: suffix,
+    } });
+    const restrictedResults = await (await page.request.get(`/api/global-search?q=${suffix}`)).json();
+    expect(restrictedResults.products.map((item: { detail: string }) => item.detail)).toEqual([sku]);
+    expect(restrictedResults.sales).toEqual([]);
+    expect((await page.request.post("/api/notifications", { data: { id: receivingEvent.id } })).status()).toBe(404);
+    const scopedNotifications = await (await page.request.get("/api/notifications")).json();
+    expect(scopedNotifications.map((item: { id: string }) => item.id)).toEqual([shiftEvent.id]);
+    await expect(header.evaluate((element) => element.scrollWidth - element.clientWidth)).resolves.toBeLessThanOrEqual(1);
+    await header.getByRole("button", { name: "ค้นหาทั่วระบบ", exact: true }).click();
+    await input.fill(sku);
+    await search.getByRole("link", { name: new RegExp(sku) }).click();
+    await expect(page).toHaveURL(`/pos?search=${sku}`);
+    await expect(page.getByRole("main").getByRole("heading", { name: sku })).toBeVisible();
+  } finally {
+    try {
+      await prisma.storeSettings.updateMany({ where: { id: "default", branchName: branch }, data: { branchName: initialStore?.branchName ?? "" } });
+    } finally {
+      await close();
+    }
+  }
 });

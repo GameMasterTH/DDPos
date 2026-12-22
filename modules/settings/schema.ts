@@ -15,6 +15,7 @@ export const updateStoreSettingsSchema = z.object({
     .trim()
     .min(1, "Store name is required")
     .max(120, "Store name must be at most 120 characters"),
+  branchName: z.string().trim().max(120, "Branch name must be at most 120 characters").optional(),
   address: z
     .string()
     .trim()
