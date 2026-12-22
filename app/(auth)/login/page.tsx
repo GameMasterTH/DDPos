@@ -10,7 +10,7 @@ export default async function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-[#F8F6F3] bg-[url('/bg.png')] bg-cover bg-center bg-no-repeat p-4 sm:p-6">
+    <div className="flex min-h-dvh items-center justify-center bg-[#F8F6F3] bg-[url('/bg2.png')] bg-cover bg-center bg-no-repeat p-4 sm:p-6">
       <div className="w-full max-w-md overflow-hidden rounded-[20px] border border-[#E5DFD9] bg-white shadow-[0_8px_30px_rgb(48_36_31/8%)]">
         <div className="bg-[#694B3F] px-8 py-7 text-center text-[#FFF8F2]">
           <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-[16px] bg-white/15">

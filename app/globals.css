@@ -180,48 +180,75 @@ body {
 }
 
 .app-shell {
-  --bottom-nav-curve-scale: 0.36;
-  --bottom-nav-curve-height: calc(60px * var(--bottom-nav-curve-scale));
-  --bottom-nav-pos-size: 42px;
-  --bottom-nav-pos-lift: 17px;
+  --bottom-nav-curve-height: calc(var(--bottom-nav-pos-size) - var(--bottom-nav-item-height) - var(--bottom-nav-padding) + 4px);
+  --bottom-nav-pos-size: 64px;
   --bottom-nav-item-height: 48px;
-  --bottom-nav-items-width: 48rem;
-  --bottom-nav-padding: 6px;
+  --bottom-nav-width: 110rem;
+  --bottom-nav-padding: 4px;
   --bottom-nav-font-size: 11px;
   --bottom-nav-icon-size: 19px;
+  --bottom-nav-bottom-inset: max(clamp(0.5rem, 1.8dvh, 1.25rem), env(safe-area-inset-bottom));
 }
 
-@media (min-width: 1440px) and (min-height: 850px) {
+@media (min-width: 1024px) and (min-height: 640px) {
   .app-shell {
-    --bottom-nav-curve-scale: 0.7;
-    --bottom-nav-pos-size: 82px;
-    --bottom-nav-pos-lift: 44px;
-    --bottom-nav-item-height: 76px;
-    --bottom-nav-items-width: 72rem;
-    --bottom-nav-padding: 8px;
-    --bottom-nav-font-size: 13px;
-    --bottom-nav-icon-size: 23px;
+    --bottom-nav-pos-size: clamp(5.25rem, 12.8dvh, 8.5rem);
+    --bottom-nav-item-height: clamp(3.5rem, 8.4dvh, 5.75rem);
+    --bottom-nav-padding: clamp(0.375rem, 0.8dvh, 0.625rem);
+    --bottom-nav-font-size: clamp(0.75rem, 1.65dvh, 1.125rem);
+    --bottom-nav-icon-size: clamp(1.375rem, 2.85dvh, 2rem);
   }
 }
 
-@media (min-width: 1800px) and (min-height: 960px) {
-  .app-shell {
-    --bottom-nav-curve-scale: 1;
-    --bottom-nav-pos-size: 116px;
-    --bottom-nav-pos-lift: 65px;
-    --bottom-nav-item-height: 112px;
-    --bottom-nav-items-width: 100rem;
-    --bottom-nav-padding: 10px;
-    --bottom-nav-font-size: 14px;
-    --bottom-nav-icon-size: 26px;
+.bottom-nav {
+  --nav-inset: clamp(0.5rem, 5.8vw, 7.5rem);
+  width: min(var(--bottom-nav-width), calc(100% - 2 * max(var(--nav-inset), env(safe-area-inset-left), env(safe-area-inset-right))));
+  justify-self: center;
+  grid-area: 3 / 1;
+  margin-bottom: var(--bottom-nav-bottom-inset);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  pointer-events: none;
+}
+
+/* Long pages continue behind the pill, with clearance at the end of the scroll. */
+.workspace-under-nav {
+  --workspace-nav-clearance: calc(var(--bottom-nav-bottom-inset) + var(--bottom-nav-height, 4rem) + var(--bottom-nav-curve-height));
+  grid-row-end: 4;
+  padding-bottom: var(--workspace-nav-clearance);
+  scroll-padding-bottom: var(--workspace-nav-clearance);
+}
+
+.workspace-under-nav[data-pos] {
+  /* The POS cart already has clearance for the raised button. */
+  --workspace-nav-clearance: calc(var(--bottom-nav-bottom-inset) + var(--bottom-nav-height, 4rem));
+}
+
+.bottom-nav::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border: 1px solid var(--color-border);
+  border-radius: inherit;
+  background: var(--color-surface);
+  box-shadow: 0 4px 10px rgb(48 36 31 / 8%), 0 13px 32px rgb(48 36 31 / 13%);
+}
+
+.bottom-nav a {
+  pointer-events: auto;
+}
+
+@media (max-width: 639px) {
+  .bottom-nav {
+    --nav-inset: 0.5rem;
   }
 }
 
 .bottom-nav-curve {
   position: absolute;
   inset: calc(-1 * var(--bottom-nav-curve-height)) auto auto 50%;
-  width: calc(300px * var(--bottom-nav-curve-scale));
-  height: calc(64px * var(--bottom-nav-curve-scale));
+  width: calc(2.04 * var(--bottom-nav-pos-size));
+  height: calc(var(--bottom-nav-curve-height) + 1px);
   transform: translateX(-50%);
   pointer-events: none;
   filter: drop-shadow(0 -1px 0 var(--color-border));
@@ -230,45 +257,66 @@ body {
 .bottom-nav-curve::before {
   content: "";
   display: block;
-  width: 300px;
-  height: 64px;
-  background: var(--color-background);
-  clip-path: path("M0 60 C53 60 60 1 150 1 S247 60 300 60 V64 H0 Z");
-  transform: scale(var(--bottom-nav-curve-scale));
-  transform-origin: top left;
+  width: 100%;
+  height: 100%;
+  background: var(--color-surface);
+  clip-path: ellipse(50% 100% at 50% 100%);
+  clip-path: shape(from 0 100%, curve to 50% 0 with 19% 100% / 28% 0, curve to 100% 100% with 72% 0 / 81% 100%, close);
 }
 
 .bottom-nav-items {
-  max-width: var(--bottom-nav-items-width);
-  padding-block: var(--bottom-nav-padding);
+  align-items: stretch;
+  min-height: calc(var(--bottom-nav-item-height) + 2 * var(--bottom-nav-padding));
+  padding: var(--bottom-nav-padding) clamp(0.375rem, 2vw, 2rem);
 }
 
 .bottom-nav-link {
   height: 100%;
+  width: min(100%, 12rem);
+  margin-inline: auto;
   min-height: var(--bottom-nav-item-height);
   justify-content: center;
   font-size: var(--bottom-nav-font-size);
 }
 
 .bottom-nav-pos-link {
-  margin: calc(-1 * var(--bottom-nav-pos-lift)) auto 0;
-  width: 100%;
-  max-width: calc(var(--bottom-nav-pos-size) + 20px);
-  height: calc(100% + var(--bottom-nav-pos-lift));
-  justify-content: flex-start;
-  gap: 4px;
-}
-
-.bottom-nav-pos-button {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  bottom: 0;
   width: var(--bottom-nav-pos-size);
   height: var(--bottom-nav-pos-size);
   border-radius: 50%;
-  background: #f3d3ad;
-  transition: background-color 150ms ease;
+  justify-content: center;
+  transform: translateX(-50%);
+  background: radial-gradient(ellipse at 35% 0%, rgb(255 238 209 / 55%), transparent 60%),
+    linear-gradient(145deg, #b96435, var(--color-primary) 78%);
+  box-shadow: inset 0 1px 0 rgb(255 249 235 / 50%), 0 4px 9px rgb(121 62 37 / 24%), 0 9px 20px rgb(121 62 37 / 22%);
+  font-size: var(--bottom-nav-font-size);
+  transition: filter 150ms ease, transform 150ms ease;
 }
 
-.bottom-nav-pos-link:hover .bottom-nav-pos-button {
-  background: #efc28f;
+.bottom-nav-pos-link:hover {
+  filter: brightness(1.08);
+}
+
+.bottom-nav-pos-link:active {
+  transform: translate(-50%, 1px);
+}
+
+.bottom-nav-pos-link[aria-current="page"] {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.bottom-nav-pos-link:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 3px;
+}
+
+.bottom-nav-pos-illustration {
+  width: 100%;
+  height: 68%;
 }
 
 .pos-terminal {
@@ -276,7 +324,7 @@ body {
   display: grid;
   grid-template-rows: 0.45fr 1.4fr 2fr;
   gap: 8%;
-  width: 53%;
+  width: 48%;
   height: 91%;
   padding: 7% 6% 8%;
   transform: rotate(12deg);
@@ -336,7 +384,7 @@ body {
 }
 
 .bottom-nav-icon {
-  height: calc(var(--bottom-nav-icon-size) + 8px);
+  height: calc(var(--bottom-nav-icon-size) + 2px);
 }
 
 .bottom-nav-icon svg {

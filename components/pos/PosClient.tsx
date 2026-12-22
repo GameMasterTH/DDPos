@@ -1192,7 +1192,7 @@ export default function PosClient({
 
       {/* Mobile cart summary above the application navigation */}
       {!isCartDrawerOpen && (
-        <div className="shrink-0 border-t border-border-warm bg-surface px-4 py-2.5 shadow-[0_-4px_16px_rgb(48_36_31/8%)] max-[480px]:pb-[max(0.625rem,var(--bottom-nav-curve-height,0px))] lg:hidden">
+        <div className="shrink-0 border-t border-border-warm bg-surface px-4 py-2.5 shadow-[0_-4px_16px_rgb(48_36_31/8%)] max-sm:pb-[max(0.625rem,var(--bottom-nav-curve-height,0px))] lg:hidden">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs font-medium text-[#71665F] tabular-nums">

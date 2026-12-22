@@ -42,12 +42,15 @@ async function signIn(page: Page, role: "MANAGER" | "CASHIER") {
 test("manager can open every feature from Home and switch core routes from the bottom navigation", async ({ page }, testInfo) => {
   await page.goto("/");
   await expect(page).toHaveURL("/login");
+  await expect(page.locator('div[class*="bg2.png"]')).toHaveCSS("background-image", /bg2\.png/);
   await expect(page.getByRole("navigation", { name: navigationName })).toHaveCount(0);
   await signIn(page, "MANAGER");
 
   const nav = page.getByRole("navigation", { name: navigationName });
   const home = nav.getByRole("link", { name: "หน้าหลัก" });
   const main = page.getByRole("main");
+  await expect(page.locator(".app-shell")).toHaveCSS("background-image", /bg2\.png/);
+  expect((await page.request.get("/bg2.png")).ok()).toBe(true);
   await expect(page.getByRole("banner")).toHaveCSS("background-color", "rgb(255, 255, 255)");
   await expect(home).toHaveAttribute("aria-current", "page");
   await nav.getByRole("link", { name: "ภาพรวมร้าน" }).click();
@@ -66,6 +69,22 @@ test("manager can open every feature from Home and switch core routes from the b
   await expect(page).toHaveURL("/");
   await expect(main.getByRole("heading", { name: "เมนูหลัก" })).toBeVisible();
   await expect(main.getByRole("link")).toHaveCount(9);
+  const primaryCards = main.getByRole("region", { name: "เมนูใช้งานหลัก" });
+  const secondaryCards = main.getByRole("region", { name: "เมนูรอง" });
+  await expect(primaryCards.getByRole("link", { name: /ขายสินค้าหน้าร้าน/ })).toHaveAttribute("href", "/pos");
+  await expect(primaryCards.getByRole("link", { name: /จัดการรับสินค้าและสต็อก/ })).toHaveAttribute("href", "/receiving");
+  const featureCard = secondaryCards.getByRole("link", { name: "รายการสินค้า" });
+  await expect(featureCard).toHaveCSS("border-top-width", "1px");
+  await expect(featureCard).toHaveCSS("box-shadow", /rgba/);
+  await featureCard.hover();
+  await expect(featureCard).toHaveCSS("transform", "matrix(1, 0, 0, 1, 0, -2)");
+  await page.mouse.down();
+  try {
+    await expect(featureCard).toHaveCSS("transform", "matrix(1, 0, 0, 1, 0, 1)");
+  } finally {
+    await page.mouse.move(2, 2);
+    await page.mouse.up();
+  }
   const illustrations = main.locator('a img[src^="/menu/"][alt=""]');
   await expect(illustrations).toHaveCount(9);
   await expect.poll(() => illustrations.evaluateAll((images) => images.every((image) =>
@@ -77,6 +96,8 @@ test("manager can open every feature from Home and switch core routes from the b
   for (const route of [...cashierRoutes, ...managerRoutes]) {
     await main.locator(`a[href="${route}"]`).click();
     await expect(page).toHaveURL(route);
+    const reachesViewportBottom = await main.evaluate((element) => window.innerHeight - element.getBoundingClientRect().bottom);
+    expect(reachesViewportBottom, `Workspace extends under navigation on ${route}`).toBeCloseTo(0, 0);
     if (["/pos", "/transactions", "/dashboard", "/settings"].includes(route)) {
       await expect(nav.locator('[aria-current="page"]')).toHaveAttribute("href", route);
     } else {
@@ -85,38 +106,73 @@ test("manager can open every feature from Home and switch core routes from the b
     await home.click();
   }
 
+  await page.setViewportSize({ width: 985, height: 742 });
+  await main.getByRole("link", { name: "ตั้งค่าร้าน", exact: true }).click();
+  await expect(page).toHaveURL("/settings");
+  const settingsNav = (await nav.boundingBox())!;
+  const settingsMain = (await main.boundingBox())!;
+  expect(settingsMain.y + settingsMain.height).toBeCloseTo(742, 0);
+  const contentBesideNav = await main.evaluate((element, y) => {
+    const target = document.elementFromPoint(26, y);
+    return target !== element && element.contains(target);
+  }, settingsNav.y + 8);
+  expect(contentBesideNav).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath("settings-floating-nav-985x742.png") });
+  await main.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+  const lastSetting = main.getByRole("button").last();
+  await expect(lastSetting).toBeInViewport({ ratio: 1 });
+  const lastSettingBox = (await lastSetting.boundingBox())!;
+  expect(lastSettingBox.y + lastSettingBox.height).toBeLessThan(settingsNav.y - 8);
+  await home.click();
+  await expect(page).toHaveURL("/");
+
   const layouts = [
-    { viewport: { width: 320, height: 600 }, curveWidth: 108, posSize: 42 },
-    { viewport: { width: 568, height: 360 }, curveWidth: 108, posSize: 42 },
-    { viewport: { width: 768, height: 900 }, curveWidth: 108, posSize: 42 },
-    { viewport: { width: 1024, height: 480 }, curveWidth: 108, posSize: 42 },
-    { viewport: { width: 1280, height: 720 }, curveWidth: 108, posSize: 42 },
-    { viewport: { width: 1366, height: 768 }, curveWidth: 108, posSize: 42 },
-    { viewport: { width: 1440, height: 900 }, curveWidth: 210, posSize: 82 },
-    { viewport: { width: 1920, height: 720 }, curveWidth: 108, posSize: 42 },
-    { viewport: { width: 1920, height: 1080 }, curveWidth: 300, posSize: 116 },
+    { width: 320, height: 600 },
+    { width: 568, height: 360 },
+    { width: 768, height: 900 },
+    { width: 1024, height: 480 },
+    { width: 1280, height: 720 },
+    { width: 1366, height: 768 },
+    { width: 1440, height: 900 },
+    { width: 1920, height: 720 },
+    { width: 1920, height: 1080 },
   ];
-  for (const { viewport, curveWidth, posSize } of layouts) {
+  for (const viewport of layouts) {
     await page.setViewportSize(viewport);
+    await page.mouse.move(2, 2);
     await expect(nav).toBeInViewport({ ratio: 1 });
     await expect.poll(() => main.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
     const curve = nav.locator(".bottom-nav-curve");
-    const posButton = nav.getByRole("link", { name: "POS", exact: true }).locator(".bottom-nav-pos-button");
+    const posButton = nav.getByRole("link", { name: "POS", exact: true });
     await expect(nav).toHaveCSS("padding-top", "0px");
-    await expect(curve).toHaveCSS("width", `${curveWidth}px`);
-    await expect(posButton).toHaveCSS("width", `${posSize}px`);
+    await expect(nav).toHaveCSS("border-top-left-radius", "999px");
+    await expect(nav).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(nav).toHaveCSS("backdrop-filter", "none");
+    await expect(nav).toHaveCSS("pointer-events", "none");
+    await expect(posButton).toHaveCSS("pointer-events", "auto");
+    await expect(posButton).toHaveCSS("border-top-left-radius", "50%");
+    await expect(posButton).toHaveCSS("background-image", /linear-gradient/);
     await expect(posButton).toBeInViewport({ ratio: 1 });
     const [workspace, bar, button, curveBox] = await Promise.all([main.boundingBox(), nav.boundingBox(), posButton.boundingBox(), curve.boundingBox()]);
     expect(workspace!.y + workspace!.height).toBeCloseTo(bar!.y, 0);
+    expect(bar!.x).toBeGreaterThanOrEqual(8);
+    expect(bar!.x + bar!.width).toBeLessThanOrEqual(viewport.width - 8);
+    expect(bar!.y + bar!.height).toBeLessThanOrEqual(viewport.height - 8);
     expect(button!.x + button!.width / 2).toBeCloseTo(viewport.width / 2, 0);
-    expect(curveBox!.y).toBeCloseTo(bar!.y - curveWidth / 5, 0);
-    expect(button!.y).toBeGreaterThanOrEqual(curveBox!.y);
+    expect(button!.height).toBeCloseTo(button!.width, 0);
+    expect(button!.height).toBeGreaterThan(bar!.height);
+    expect(button!.y).toBeGreaterThanOrEqual(curveBox!.y - 1);
     expect(button!.y).toBeLessThan(bar!.y);
     const edgesAreReachable = await main.evaluate((element, { width, y }) =>
       [24, width - 24].every((x) => element.contains(document.elementFromPoint(x, y))),
       { width: viewport.width, y: bar!.y - 2 },
     );
     expect(edgesAreReachable).toBe(true);
+    const cornerTarget = await nav.evaluate((element) => {
+      const { x, y } = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(x + 2, y + 2));
+    });
+    expect(cornerTarget).toBe(false);
     if (viewport.width >= 1024) {
       await expect(page.getByRole("banner")).toBeInViewport({ ratio: 1 });
       const desktopLayout = await main.evaluate((element) => {
@@ -124,7 +180,7 @@ test("manager can open every feature from Home and switch core routes from the b
         const secondary = [...element.querySelectorAll('section[aria-label="เมนูรอง"] a')];
         const rows = new Map<number, number>();
         for (const link of secondary) {
-          const top = Math.round(link.getBoundingClientRect().top);
+          const top = Math.round(link.parentElement!.getBoundingClientRect().top);
           rows.set(top, (rows.get(top) ?? 0) + 1);
         }
         return {
@@ -133,6 +189,11 @@ test("manager can open every feature from Home and switch core routes from the b
           horizontalOverflow: document.documentElement.scrollWidth - window.innerWidth,
           primaryRows: new Set(primary.map((link) => Math.round(link.getBoundingClientRect().top))).size,
           rows: [...rows.values()],
+          consistentCards: secondary.every((link) => {
+            const { width, height } = link.getBoundingClientRect();
+            const first = secondary[0].getBoundingClientRect();
+            return Math.abs(width - first.width) < 1 && Math.abs(height - first.height) < 1;
+          }),
           columnsAligned: secondary.slice(4).every((link, index) =>
             Math.abs(link.getBoundingClientRect().left - secondary[index].getBoundingClientRect().left) < 1,
           ),
@@ -144,10 +205,17 @@ test("manager can open every feature from Home and switch core routes from the b
       expect(desktopLayout.horizontalOverflow).toBeLessThanOrEqual(1);
       expect(desktopLayout.primaryRows).toBe(1);
       expect(desktopLayout.rows).toEqual([4, 3]);
+      expect(desktopLayout.consistentCards).toBe(true);
       expect(desktopLayout.columnsAligned).toBe(true);
       expect(desktopLayout.lastLinkBottom).toBeLessThanOrEqual(curveBox!.y + 1);
     }
     await page.screenshot({ path: testInfo.outputPath(`home-${viewport.width}x${viewport.height}.png`) });
+    if (viewport.width === 320) {
+      const settingsCard = secondaryCards.getByRole("link", { name: "ตั้งค่าร้าน" });
+      await settingsCard.click({ trial: true });
+      await expect(settingsCard).toBeInViewport({ ratio: 1 });
+      await main.evaluate((element) => { element.scrollTop = 0; });
+    }
   }
 
   await nav.getByRole("link", { name: "POS", exact: true }).click();
@@ -161,7 +229,9 @@ test("manager can open every feature from Home and switch core routes from the b
 
   await home.focus();
   await page.keyboard.press("Tab");
-  await expect(nav.getByRole("link", { name: "ประวัติการขาย" })).toBeFocused();
+  const transactions = nav.getByRole("link", { name: "ประวัติการขาย" });
+  await expect(transactions).toBeFocused();
+  await expect(transactions).toHaveCSS("outline-style", "solid");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL("/transactions");
   await page.goBack();
@@ -189,13 +259,14 @@ test("cashier navigation respects permissions and leaves room for the mobile car
   await nav.getByRole("link", { name: "POS", exact: true }).click();
   await expect(page).toHaveURL("/pos");
   await expect(nav.getByRole("link", { name: "POS", exact: true })).toHaveAttribute("aria-current", "page");
-  for (const viewport of [{ width: 740, height: 360 }, { width: 568, height: 360 }, { width: 320, height: 600 }]) {
+  for (const viewport of [{ width: 740, height: 360 }, { width: 568, height: 360 }, { width: 500, height: 400 }, { width: 320, height: 600 }]) {
     await page.setViewportSize(viewport);
     await expect(cart).toBeInViewport({ ratio: 1 });
     await expect(nav).toBeInViewport({ ratio: 1 });
     const [cartBox, navBox, curveBox] = await Promise.all([cart.boundingBox(), nav.boundingBox(), nav.locator(".bottom-nav-curve").boundingBox()]);
     expect(cartBox!.y + cartBox!.height).toBeLessThanOrEqual(navBox!.y);
-    expect(cartBox!.x >= curveBox!.x + curveBox!.width || cartBox!.y + cartBox!.height <= curveBox!.y + 1).toBe(true);
+    expect(cartBox!.x >= curveBox!.x + curveBox!.width || cartBox!.y + cartBox!.height <= curveBox!.y + 1,
+      `Cart clears the raised navigation at ${viewport.width}×${viewport.height}`).toBe(true);
   }
   await cart.click();
   const drawer = page.getByRole("dialog", { name: "ตะกร้าสินค้า" });

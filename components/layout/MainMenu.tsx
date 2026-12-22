@@ -5,6 +5,11 @@ import styles from "./MainMenu.module.css";
 
 const storeOperations = ["shifts", "transactions", "products"] as const;
 const storeManagement = ["dashboard", "reports", "promotions", "settings"] as const;
+const primaryDescriptions: Partial<Record<Feature, string>> = {
+  pos: "ขายสินค้าหน้าร้าน",
+  receiving: "จัดการรับสินค้าและสต็อก",
+  shifts: "เปิดกะ ปิดกะ และตรวจยอด",
+};
 
 function MenuIllustration({ feature, primary = false }: { feature: Feature; primary?: boolean }) {
   return (
@@ -26,8 +31,11 @@ function PrimaryAction({ feature }: { feature: Feature }) {
   return (
     <Link
       href={href}
-      className={`${styles.primary} flex items-center justify-between gap-2 rounded-xl border border-border-warm bg-surface px-3 py-2.5 text-base font-bold text-ink shadow-sm transition-colors hover:border-primary/40 hover:bg-surface-warm/40 active:bg-surface-warm sm:gap-4 sm:px-5 sm:text-xl lg:justify-center`}>
-      <span>{label}</span>
+      className={`${styles.primary} ${feature === "receiving" ? styles.receiving : ""} flex items-center justify-between gap-2 border border-border-warm font-bold text-ink sm:gap-4`}>
+      <span className="min-w-0 leading-tight">
+        <span className="block">{label}</span>
+        <span className={`${styles.subtitle} mt-1 block font-medium text-muted`}>{primaryDescriptions[feature]}</span>
+      </span>
       <MenuIllustration feature={feature} primary />
     </Link>
   );
@@ -46,7 +54,7 @@ function FeatureGrid({ features }: { features: readonly Feature[] }) {
           const { href, label } = navigation[feature];
           return (
             <li key={feature} className={`col-span-2 min-w-0 ${index === features.length - mobileRemainder ? mobileStart : ""} ${features.length === 1 ? "lg:col-start-4" : ""}`}>
-              <Link href={href} className={`${styles.feature} mx-auto flex h-full min-h-11 max-w-64 flex-col items-center justify-center gap-1 rounded-xl px-1 py-1.5 text-center text-sm font-bold leading-tight text-ink transition-colors hover:bg-surface-warm/60 hover:text-primary active:bg-surface-warm sm:px-3`}>
+              <Link href={href} className={`${styles.feature} flex h-full min-h-11 flex-col items-center justify-center gap-1 border border-border-warm bg-surface px-1 py-1.5 text-center font-bold leading-tight text-ink sm:px-3`}>
                 <MenuIllustration feature={feature} />
                 <span>{label}</span>
               </Link>

@@ -1,16 +1,62 @@
 .hub {
   --hub-gap: 1rem;
+  --card-radius: 1.125rem;
   --primary-icon-size: 3.5rem;
-  --feature-icon-size: 3.5rem;
-  padding-block: var(--hub-gap) max(var(--hub-gap), var(--bottom-nav-curve-height, 0px));
+  --feature-icon-size: 3rem;
+  padding-block: var(--hub-gap) calc(var(--hub-gap) + var(--bottom-nav-curve-height, 0px));
 }
 
 .content {
   gap: var(--hub-gap);
 }
 
+.primary,
+.feature {
+  border-radius: var(--card-radius);
+  box-shadow: 0 2px 4px rgb(48 36 31 / 8%), 0 8px 20px rgb(48 36 31 / 5%);
+  transition: border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+}
+
 .primary {
-  min-height: 5rem;
+  min-height: 5.25rem;
+  padding: 0.625rem clamp(0.875rem, 2.6vw, 3rem);
+  background: radial-gradient(ellipse at 92% 135%, #f5dbc5, transparent 65%),
+    linear-gradient(125deg, #fff8f1, #f7e9dc);
+  font-size: 1.125rem;
+}
+
+.receiving {
+  background: radial-gradient(ellipse at 92% 135%, #d2e4d8, transparent 65%),
+    linear-gradient(125deg, #f3f9f4, #e4f0e8);
+}
+
+.subtitle {
+  font-size: clamp(0.75rem, 2.2dvh, 1.375rem);
+}
+
+.feature {
+  font-size: 0.8125rem;
+}
+
+@media (hover: hover) {
+  .primary:hover,
+  .feature:hover {
+    border-color: color-mix(in srgb, var(--color-primary) 32%, var(--color-border));
+    box-shadow: 0 4px 9px rgb(48 36 31 / 12%), 0 10px 24px rgb(48 36 31 / 8%);
+    transform: translateY(-2px);
+  }
+}
+
+.primary:active,
+.feature:active {
+  box-shadow: 0 1px 3px rgb(48 36 31 / 12%);
+  transform: translateY(1px);
+}
+
+.primary:focus-visible,
+.feature:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 
 .primaryIcon {
@@ -30,27 +76,27 @@
 @media (min-width: 64rem) {
   .hub {
     --hub-gap: clamp(0.625rem, 2.6dvh, 1.75rem);
-    --primary-icon-size: clamp(3rem, calc(16dvh - 1.75rem), 9rem);
-    --feature-icon-size: clamp(2.5rem, calc(25dvh - 5.5rem), 11.5rem);
+    --card-radius: clamp(0.875rem, 3dvh, 2rem);
+    --primary-icon-size: clamp(3rem, calc(17dvh - 2rem), 9.5rem);
+    --feature-icon-size: clamp(2rem, calc(14dvh - 2rem), 7.5rem);
   }
 
   .primaryGrid {
-    width: min(100%, 51vw);
+    width: min(100%, 66vw);
   }
 
   .primary {
-    min-height: clamp(4.25rem, 17dvh, 11.5rem);
-    font-size: clamp(1.25rem, 3.55dvh, 2.5rem);
-    gap: clamp(0.75rem, 2dvh, 2rem);
-    border-radius: clamp(0.75rem, 2.6dvh, 2rem);
+    min-height: clamp(4.25rem, 18dvh, 12.25rem);
+    font-size: clamp(1.25rem, 3.7dvh, 2.625rem);
   }
 
   .feature {
-    font-size: clamp(1rem, calc(2.25dvh + 0.2rem), 1.75rem);
+    min-height: clamp(4rem, 16dvh, 11.25rem);
+    font-size: clamp(1rem, 2.55dvh, 1.75rem);
   }
 
   .featureGrid {
-    width: min(100%, 77vw);
-    gap: clamp(0.25rem, 1.7dvh, 1.125rem) 1rem;
+    width: min(100%, 78vw);
+    gap: clamp(0.5rem, 2.15dvh, 1.5rem) clamp(0.75rem, 1.45vw, 1.75rem);
   }
 }
