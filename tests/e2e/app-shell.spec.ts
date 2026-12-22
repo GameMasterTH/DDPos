@@ -48,6 +48,7 @@ test("manager can open every feature from Home and switch core routes from the b
   const nav = page.getByRole("navigation", { name: navigationName });
   const home = nav.getByRole("link", { name: "หน้าหลัก" });
   const main = page.getByRole("main");
+  await expect(page.getByRole("banner")).toHaveCSS("background-color", "rgb(255, 255, 255)");
   await expect(home).toHaveAttribute("aria-current", "page");
   await nav.getByRole("link", { name: "ภาพรวมร้าน" }).click();
   await expect(page).toHaveURL("/dashboard");
@@ -88,6 +89,9 @@ test("manager can open every feature from Home and switch core routes from the b
     { viewport: { width: 320, height: 600 }, curveWidth: 108, posSize: 42 },
     { viewport: { width: 568, height: 360 }, curveWidth: 108, posSize: 42 },
     { viewport: { width: 768, height: 900 }, curveWidth: 108, posSize: 42 },
+    { viewport: { width: 1024, height: 480 }, curveWidth: 108, posSize: 42 },
+    { viewport: { width: 1280, height: 720 }, curveWidth: 108, posSize: 42 },
+    { viewport: { width: 1366, height: 768 }, curveWidth: 108, posSize: 42 },
     { viewport: { width: 1440, height: 900 }, curveWidth: 210, posSize: 82 },
     { viewport: { width: 1920, height: 720 }, curveWidth: 108, posSize: 42 },
     { viewport: { width: 1920, height: 1080 }, curveWidth: 300, posSize: 116 },
@@ -113,6 +117,36 @@ test("manager can open every feature from Home and switch core routes from the b
       { width: viewport.width, y: bar!.y - 2 },
     );
     expect(edgesAreReachable).toBe(true);
+    if (viewport.width >= 1024) {
+      await expect(page.getByRole("banner")).toBeInViewport({ ratio: 1 });
+      const desktopLayout = await main.evaluate((element) => {
+        const primary = [...element.querySelectorAll('section[aria-label="เมนูใช้งานหลัก"] a')];
+        const secondary = [...element.querySelectorAll('section[aria-label="เมนูรอง"] a')];
+        const rows = new Map<number, number>();
+        for (const link of secondary) {
+          const top = Math.round(link.getBoundingClientRect().top);
+          rows.set(top, (rows.get(top) ?? 0) + 1);
+        }
+        return {
+          mainOverflow: element.scrollHeight - element.clientHeight,
+          documentOverflow: document.documentElement.scrollHeight - window.innerHeight,
+          horizontalOverflow: document.documentElement.scrollWidth - window.innerWidth,
+          primaryRows: new Set(primary.map((link) => Math.round(link.getBoundingClientRect().top))).size,
+          rows: [...rows.values()],
+          columnsAligned: secondary.slice(4).every((link, index) =>
+            Math.abs(link.getBoundingClientRect().left - secondary[index].getBoundingClientRect().left) < 1,
+          ),
+          lastLinkBottom: Math.max(...secondary.map((link) => link.getBoundingClientRect().bottom)),
+        };
+      });
+      expect(desktopLayout.mainOverflow).toBeLessThanOrEqual(1);
+      expect(desktopLayout.documentOverflow).toBeLessThanOrEqual(1);
+      expect(desktopLayout.horizontalOverflow).toBeLessThanOrEqual(1);
+      expect(desktopLayout.primaryRows).toBe(1);
+      expect(desktopLayout.rows).toEqual([4, 3]);
+      expect(desktopLayout.columnsAligned).toBe(true);
+      expect(desktopLayout.lastLinkBottom).toBeLessThanOrEqual(curveBox!.y + 1);
+    }
     await page.screenshot({ path: testInfo.outputPath(`home-${viewport.width}x${viewport.height}.png`) });
   }
 

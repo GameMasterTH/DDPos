@@ -1,0 +1,56 @@
+.hub {
+  --hub-gap: 1rem;
+  --primary-icon-size: 3.5rem;
+  --feature-icon-size: 3.5rem;
+  padding-block: var(--hub-gap) max(var(--hub-gap), var(--bottom-nav-curve-height, 0px));
+}
+
+.content {
+  gap: var(--hub-gap);
+}
+
+.primary {
+  min-height: 5rem;
+}
+
+.primaryIcon {
+  width: var(--primary-icon-size);
+  height: var(--primary-icon-size);
+}
+
+.featureIcon {
+  width: var(--feature-icon-size);
+  height: var(--feature-icon-size);
+}
+
+.featureGrid {
+  gap: 0.5rem;
+}
+
+@media (min-width: 64rem) {
+  .hub {
+    --hub-gap: clamp(0.625rem, 2.6dvh, 1.75rem);
+    --primary-icon-size: clamp(3rem, calc(16dvh - 1.75rem), 9rem);
+    --feature-icon-size: clamp(2.5rem, calc(25dvh - 5.5rem), 11.5rem);
+  }
+
+  .primaryGrid {
+    width: min(100%, 51vw);
+  }
+
+  .primary {
+    min-height: clamp(4.25rem, 17dvh, 11.5rem);
+    font-size: clamp(1.25rem, 3.55dvh, 2.5rem);
+    gap: clamp(0.75rem, 2dvh, 2rem);
+    border-radius: clamp(0.75rem, 2.6dvh, 2rem);
+  }
+
+  .feature {
+    font-size: clamp(1rem, calc(2.25dvh + 0.2rem), 1.75rem);
+  }
+
+  .featureGrid {
+    width: min(100%, 77vw);
+    gap: clamp(0.25rem, 1.7dvh, 1.125rem) 1rem;
+  }
+}

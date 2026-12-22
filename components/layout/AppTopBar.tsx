@@ -67,7 +67,7 @@ export default function AppTopBar({ user, storeName, branchName, pathname, canMa
   }
 
   return (
-    <header className="liquid-glass no-print relative z-[35] border-b border-border-warm pt-[env(safe-area-inset-top)]">
+    <header className="no-print relative z-[35] border-b border-border-warm bg-surface pt-[env(safe-area-inset-top)]">
       <div className="flex min-h-16 min-w-0 items-center justify-between gap-1.5 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:gap-4 sm:px-6">
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           <Link href="/" aria-label={appName} className="grid size-10 shrink-0 place-items-center rounded-xl bg-sidebar">

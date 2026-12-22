@@ -179,19 +179,6 @@ body {
   }
 }
 
-/* Liquid Glass top bar */
-.liquid-glass {
-  background: linear-gradient(
-    180deg,
-    rgb(255 255 255 / 42%) 0%,
-    rgb(255 252 248 / 22%) 52%,
-    rgb(255 255 255 / 30%) 100%
-  );
-  backdrop-filter: blur(32px) saturate(190%) brightness(105%);
-  -webkit-backdrop-filter: blur(32px) saturate(190%) brightness(105%);
-  box-shadow: 0 4px 24px rgb(48 36 31 / 6%);
-}
-
 .app-shell {
   --bottom-nav-curve-scale: 0.36;
   --bottom-nav-curve-height: calc(60px * var(--bottom-nav-curve-scale));
