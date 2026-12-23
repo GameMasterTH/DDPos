@@ -10,7 +10,7 @@ import GlobalSearch from "./GlobalSearch";
 import NotificationCenter from "./NotificationCenter";
 import { appName, isCurrentDestination, navigation } from "./navigation";
 
-const iconControl = "inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl text-ink transition-colors hover:bg-surface-warm";
+const iconControl = "inline-flex size-11 shrink-0 cursor-pointer items-center justify-center text-ink transition-colors hover:bg-surface-warm";
 const profileControl = "flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-surface-warm aria-[current=page]:bg-surface-warm aria-[current=page]:text-primary";
 const thaiClock = new Intl.DateTimeFormat("th-TH", {
   timeZone: "Asia/Bangkok", dateStyle: "medium", timeStyle: "short",
@@ -85,7 +85,7 @@ export default function AppTopBar({ user, storeName, branchName, pathname, canMa
         <div className="flex shrink-0 items-center gap-0.5 sm:gap-2">
           <button type="button" aria-label="ค้นหาทั่วระบบ" title="ค้นหาทั่วระบบ" aria-haspopup="dialog" aria-expanded={searchOpen}
             onClick={() => { closeProfile(); setSearchOpen(true); }}
-            className={`${iconControl} sm:w-56 sm:justify-start sm:gap-2 sm:rounded-full sm:border sm:border-border-warm sm:bg-canvas sm:px-3 lg:w-72`}>
+            className={`${iconControl} rounded-xl sm:w-56 sm:justify-start sm:gap-2 sm:rounded-full sm:border sm:border-border-warm sm:bg-canvas sm:px-3 lg:w-72`}>
             <Search size={19} aria-hidden className="shrink-0 text-primary" />
             <span className="hidden truncate text-sm text-muted sm:block">ค้นหาเมนู สินค้า รายการขาย…</span>
           </button>

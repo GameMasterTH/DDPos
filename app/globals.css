@@ -406,7 +406,16 @@ body {
     visibility: visible;
   }
 
+  .print-overlay::backdrop {
+    background: transparent;
+    backdrop-filter: none;
+  }
+
   .print-overlay {
+    max-height: none !important;
+    max-width: none !important;
+    border: none !important;
+    box-shadow: none !important;
     position: static !important;
     display: block !important;
     overflow: visible !important;

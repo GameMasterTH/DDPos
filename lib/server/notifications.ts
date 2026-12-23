@@ -44,6 +44,7 @@ export async function listNotifications(user: AuthUser) {
   });
   return rows.map((row) => ({
     id: row.id,
+    kind: notificationKind(row.action),
     title: row.entityType === "Shift"
       ? shiftEvents[row.action as keyof typeof shiftEvents]
       : receivingEvents[row.action as keyof typeof receivingEvents],
@@ -52,6 +53,12 @@ export async function listNotifications(user: AuthUser) {
     createdAt: row.createdAt.toISOString(),
     read: row.notificationReads.length > 0,
   }));
+}
+
+function notificationKind(action: string): "alert" | "message" | "success" {
+  if (action === "STOCK_RECEIPT_CANCELLED") return "alert";
+  if (action === "SHIFT_RECONCILIATION_NOTE") return "message";
+  return "success";
 }
 
 export type NotificationItem = Awaited<ReturnType<typeof listNotifications>>[number];

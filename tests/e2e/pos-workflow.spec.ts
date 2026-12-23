@@ -173,6 +173,74 @@ test("healthcheck, manager setup, cashier RBAC, atomic POS checkout, persistence
   await expect(reprintedReceipt).toContainText("฿150.00");
   await expect(reprintedReceipt).toContainText("สำเนา");
   await expect(reprintedReceipt).toHaveAttribute("data-paper-size", "A4");
+  await reprintedReceipt.getByRole("button", { name: "58mm" }).click();
+  await expect(reprintedReceipt).toHaveAttribute("data-paper-size", "58mm");
+  await page.emulateMedia({ media: "print" });
+  await expect(reprintedReceipt.locator(".receipt-item").first()).toBeVisible();
+  await expect(reprintedReceipt.getByText("Print Receipt")).toBeHidden();
+  await page.emulateMedia({ media: "screen" });
+  await page.keyboard.press("Escape");
+  await expect(reprintedReceipt).toHaveCount(0);
+});
+
+test("manager workspaces fit mobile and desktop, preserve report ranges and dismiss dialogs", async ({ page }, testInfo) => {
+  await page.goto("/login");
+  await page.getByLabel("Username").fill("e2e_manager");
+  await page.getByLabel("Password").fill("ManagerPass123!");
+  await page.getByRole("button", { name: "Sign In" }).click();
+  await expect(page).toHaveURL("/");
+
+  const main = page.getByRole("main");
+  for (const route of ["shifts", "transactions", "reports", "promotions", "settings"]) {
+    await page.goto("/" + route);
+    await expect(page).toHaveURL(new RegExp("/" + route + "$"));
+    await expect(main.getByRole("heading", { level: 1 })).toBeVisible();
+    for (const width of [1440, 768, 360]) {
+      await page.setViewportSize({ width, height: 860 });
+      await expect.poll(() => main.evaluate(el => el.scrollWidth - el.clientWidth),
+        { message: route + " at " + width }).toBeLessThanOrEqual(1);
+      await page.screenshot({ animations: "disabled", path: testInfo.outputPath(route + "-" + width + ".png") });
+    }
+    if (route === "promotions") {
+      await page.locator("#promo-type").selectOption("PERCENT_DISCOUNT");
+      await expect(page.locator("#promo-percent")).toBeVisible();
+      await page.locator("#promo-type").selectOption("BUY_X_GET_Y");
+      await expect(page.locator("#promo-buy-qty")).toBeVisible();
+      await page.locator("#promo-name").fill("Weekend offer");
+      await page.getByRole("button", { name: "Create Promotion" }).click();
+      await page.getByRole("button", { name: "Deactivate Weekend offer" }).click();
+      await expect(page.getByRole("button", { name: "Activate Weekend offer", exact: true })).toBeVisible();
+    }
+  }
+
+  const reset = page.getByRole("button", { name: "Reset password for e2e_manager" });
+  await reset.click();
+  const dialog = page.getByRole("dialog", { name: "Reset Password" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('button[type="submit"]')).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(reset).toBeFocused();
+
+  await page.goto("/reports");
+  await page.locator("#report-from").fill("2025-05-02");
+  await page.locator("#report-to").fill("2025-05-01");
+  const apply = page.getByRole("button", { name: "Apply Range" });
+  await apply.click();
+  await expect(main.getByRole("alert")).toContainText("Start date cannot be after end date");
+  await page.locator("#report-to").fill("2025-05-03");
+  await apply.click();
+  await expect(page).toHaveURL(/reports\?from=2025-05-02&to=2025-05-03$/);
+  for (const name of ["Export CSV", "Export Refunds CSV"]) {
+    const link = page.getByRole("link", { name });
+    await expect(link).toHaveAttribute("href", /from=2025-05-02&to=2025-05-03$/);
+    const download = page.waitForEvent("download");
+    await link.click();
+    expect((await download).suggestedFilename()).toMatch(/\.csv$/);
+  }
+  await page.goto("/reports?from=invalid");
+  await main.getByRole("link", { name: "Reset to Default Range" }).click();
+  await expect(page.locator("#report-from")).toBeVisible();
 });
 
 test("POS category chips, Enter SKU lookup, low-stock guard, clear cart confirm, and live price-change recovery", async ({
@@ -414,6 +482,36 @@ test("cashier shift lifecycle: open shift, cash in, POS sale, and close shift wi
   // 6. Verify shift is CLOSED with difference ฿0.00
   await expect(page.getByText("CLOSED").first()).toBeVisible();
   await expect(page.getByText("฿0.00").first()).toBeVisible();
+
+  await (await openProfile(page)).getByRole("button", { name: "ออกจากระบบ" }).click();
+  await page.getByLabel("Username").fill("e2e_manager");
+  await page.getByLabel("Password").fill("ManagerPass123!");
+  await page.getByRole("button", { name: "Sign In" }).click();
+  await expect(page).toHaveURL("/");
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto("/shifts");
+  await page.getByRole("button", { name: "Add Note" }).click();
+  const note = page.getByRole("dialog", { name: "Add Reconciliation Note" });
+  await note.getByRole("textbox").fill("Verified cash count");
+  await note.getByRole("button", { name: "Save Note" }).click();
+  await expect(note).toHaveCount(0);
+  await page.goto("/transactions");
+  await page.getByRole("combobox", { name: "Status" }).selectOption("COMPLETED");
+  await page.getByRole("button", { name: "Apply Filters" }).click();
+  await expect(page).toHaveURL(/status=COMPLETED/);
+  const voidButton = page.getByRole("button", { name: "Void", exact: true });
+  await voidButton.click();
+  const voidDialog = page.getByRole("dialog", { name: "Void Sale" });
+  const confirm = voidDialog.getByRole("button", { name: "Confirm Void" });
+  await expect(confirm).toBeDisabled();
+  await voidDialog.getByRole("textbox").fill("Review only");
+  await voidDialog.getByRole("checkbox").check();
+  await expect(confirm).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(voidButton).toBeFocused();
+  await page.goto("/reports");
+  await expect(page.getByRole("table", { name: "Top Products" })).toContainText("Shift Reconciliation Cake");
+  await expect(page.getByRole("table", { name: "Daily Breakdown" })).toContainText("฿150.00");
 });
 
 test("category table scroll, rename, deactivation and product edit retention", async ({ page }, testInfo) => {

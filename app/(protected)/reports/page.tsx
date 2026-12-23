@@ -1,3 +1,4 @@
+import { pageStyle, titleStyle, secondaryButton } from "@/components/ui/styles";
 import Link from "next/link";
 import ReportsClient from "@/components/reports/ReportsClient";
 import { requireRole } from "@/lib/server/auth";
@@ -45,24 +46,24 @@ export default async function ReportsPage({ searchParams }: ReportsPageProps) {
 
   if (!report || !outOfShiftRefunds) {
     return (
-      <div className="p-4 sm:p-6 lg:p-8">
-        <div className="mb-6">
-          <h1 className="text-3xl font-bold text-[#30241F] sm:text-4xl">
+      <div className={pageStyle}>
+        <div>
+          <h1 className={titleStyle}>
             Sales Reports
           </h1>
-          <p className="mt-2 text-[#71665F]">
+          <p className="mt-1 text-sm text-muted">
             Revenue, product, category, cashier, and shift summaries
             (Asia/Bangkok)
           </p>
         </div>
 
-        <div className="space-y-3 rounded-[16px] border border-[#A32F35]/25 bg-[#FBE8E8] p-6 text-[#A32F35]">
+        <div role="alert" className="space-y-3 rounded-2xl border border-danger/25 bg-danger-bg p-5 text-danger">
           <p className="font-semibold">Invalid report parameters</p>
           <p className="text-sm">{errorMessage}</p>
           <div>
             <Link
               href="/reports"
-              className="inline-block rounded-[10px] bg-[#A32F35] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#87252A]">
+              className={secondaryButton}>
               Reset to Default Range
             </Link>
           </div>
@@ -72,6 +73,6 @@ export default async function ReportsPage({ searchParams }: ReportsPageProps) {
   }
 
   return (
-    <ReportsClient report={report} outOfShiftRefunds={outOfShiftRefunds} />
+    <ReportsClient key={`${report.fromDate}:${report.toDate}`} report={report} outOfShiftRefunds={outOfShiftRefunds} />
   );
 }

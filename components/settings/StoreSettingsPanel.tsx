@@ -2,6 +2,8 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { Lock, Save, Store } from "lucide-react";
+import { inputStyle, labelStyle, panelStyle, primaryButton } from "@/components/ui/styles";
 import { updateStoreSettingsAction } from "@/modules/settings/actions";
 import type { StoreSettingsDTO } from "@/modules/settings/service";
 
@@ -36,169 +38,171 @@ export default function StoreSettingsPanel({
     setFeedback(null);
 
     startTransition(async () => {
-      const res = await updateStoreSettingsAction({
-        storeName,
-        branchName,
-        address,
-        contact,
-        receiptFooter,
-        timezone,
-        currency,
-      });
+      try {
+        const res = await updateStoreSettingsAction({
+          storeName,
+          branchName,
+          address,
+          contact,
+          receiptFooter,
+          timezone,
+          currency,
+        });
 
-      if (!res.ok) {
-        setFeedback({ type: "error", text: res.message });
-        return;
+        if (!res.ok) {
+          setFeedback({ type: "error", text: res.message });
+          return;
+        }
+
+        setCurrency(res.data.currency);
+        setCurrencyLocked(res.data.currencyLocked);
+        setFeedback({
+          type: "success",
+          text: "Store settings saved and audited. New receipts will use the updated snapshot.",
+        });
+        router.refresh();
+      } catch {
+        setFeedback({ type: "error", text: "Could not save store settings. Please try again." });
       }
-
-      setCurrency(res.data.currency);
-      setCurrencyLocked(res.data.currencyLocked);
-      setFeedback({
-        type: "success",
-        text: "Store settings saved and audited. New receipts will use the updated snapshot.",
-      });
-      router.refresh();
     });
   };
 
   return (
-    <div className="bg-white rounded-xl shadow p-6">
-      <div className="mb-6">
-        <h2 className="text-2xl font-semibold">Store &amp; Receipt Settings</h2>
-        <p className="text-gray-500 text-sm mt-1">
-          Changes apply to future receipts only; historical receipts remain
-          immutable via stored snapshots.
-        </p>
-      </div>
-
-      {feedback && (
-        <div
-          role="status"
-          className={`mb-5 rounded-lg px-4 py-3 text-sm border ${
-            feedback.type === "success"
-              ? "bg-green-50 border-green-200 text-green-800"
-              : "bg-red-50 border-red-200 text-red-700"
-          }`}>
-          {feedback.text}
+    <section aria-labelledby="store-settings-heading" className={panelStyle}>
+      <header className="flex items-start gap-3 border-b border-border-warm px-4 py-4 sm:px-5">
+        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-surface-warm text-primary">
+          <Store size={17} aria-hidden />
+        </span>
+        <div>
+          <h2 id="store-settings-heading" className="font-semibold">Store &amp; Receipt Settings</h2>
+          <p className="mt-0.5 text-sm text-muted">Changes apply to future receipts.</p>
         </div>
-      )}
+      </header>
 
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-sm font-medium mb-1">Store Name</label>
+      <form onSubmit={handleSubmit} className="space-y-4 p-4 sm:p-5">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className={labelStyle}>
+            Store Name
             <input
               type="text"
+              autoComplete="organization"
               required
               value={storeName}
               onChange={(e) => setStoreName(e.target.value)}
               disabled={isPending}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+              className={inputStyle}
             />
-          </div>
+          </label>
 
-          <div>
-            <label htmlFor="branch-name" className="block text-sm font-medium mb-1">ชื่อสาขา</label>
+          <label className={labelStyle}>
+            ชื่อสาขา
             <input
-              id="branch-name"
               type="text"
               maxLength={120}
               value={branchName}
               onChange={(e) => setBranchName(e.target.value)}
               disabled={isPending}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+              className={inputStyle}
             />
-          </div>
+          </label>
 
-          <div>
-            <label className="block text-sm font-medium mb-1">Contact</label>
+          <label className={labelStyle}>
+            Contact
             <input
               type="text"
               value={contact}
               onChange={(e) => setContact(e.target.value)}
               disabled={isPending}
               placeholder="Phone or website"
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+              className={inputStyle}
             />
-          </div>
+          </label>
         </div>
 
-        <div>
-          <label className="block text-sm font-medium mb-1">Address</label>
+        <label className={labelStyle}>
+          Address
           <input
             type="text"
+            autoComplete="street-address"
             value={address}
             onChange={(e) => setAddress(e.target.value)}
             disabled={isPending}
             placeholder="Store address"
-            className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+            className={inputStyle}
           />
-        </div>
+        </label>
 
-        <div>
-          <label className="block text-sm font-medium mb-1">
-            Receipt Footer
-          </label>
+        <label className={labelStyle}>
+          Receipt Footer
           <input
             type="text"
             value={receiptFooter}
             onChange={(e) => setReceiptFooter(e.target.value)}
             disabled={isPending}
             placeholder="Thank you for shopping at Marvelle Cake"
-            className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+            className={inputStyle}
           />
-        </div>
+        </label>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-sm font-medium mb-1">
-              Timezone (IANA)
-            </label>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className={labelStyle}>
+            Timezone (IANA)
             <input
               type="text"
               required
               value={timezone}
               onChange={(e) => setTimezone(e.target.value)}
               disabled={isPending}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+              className={inputStyle}
             />
-          </div>
+          </label>
 
           <div>
-            <label className="block text-sm font-medium mb-1">
-              Currency{" "}
-              {currencyLocked && (
-                <span className="text-xs text-amber-700 font-normal">
-                  (Locked after first sale)
-                </span>
-              )}
+            <label className={labelStyle}>
+              Currency
+              <input
+                type="text"
+                required
+                maxLength={3}
+                value={currency}
+                onChange={(e) => setCurrency(e.target.value.toUpperCase())}
+                disabled={isPending || currencyLocked}
+                aria-describedby={currencyLocked ? "currency-lock-note" : undefined}
+                className={inputStyle}
+              />
             </label>
-            <input
-              type="text"
-              required
-              maxLength={3}
-              value={currency}
-              onChange={(e) => setCurrency(e.target.value.toUpperCase())}
-              disabled={isPending || currencyLocked}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm disabled:bg-gray-100"
-            />
+            {currencyLocked && (
+              <p id="currency-lock-note" className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-warning">
+                <Lock size={13} aria-hidden /> Locked after first sale
+              </p>
+            )}
           </div>
         </div>
 
-        <div className="rounded-lg bg-gray-50 border border-gray-200 px-4 py-3 text-xs text-gray-600">
-          <strong>Tax Settings:</strong> Intentionally disabled in MVP until
-          jurisdiction and legal tax-invoice requirements are confirmed.
+        <div className="rounded-lg border border-border-warm bg-canvas px-3 py-2.5 text-xs text-muted">
+          <p className="font-semibold text-ink">Tax Settings</p>
+          <p className="mt-0.5">Unavailable until tax-invoice requirements are confirmed.</p>
         </div>
 
-        <div className="pt-2">
+        {feedback && (
+          <p role={feedback.type === "error" ? "alert" : "status"}
+            className={`rounded-lg px-3 py-2.5 text-sm ${
+              feedback.type === "error" ? "bg-danger-bg text-danger" : "bg-success-bg text-success"
+            }`}>
+            {feedback.text}
+          </p>
+        )}
+
+        <div className="flex justify-end">
           <button
             type="submit"
             disabled={isPending}
-            className="bg-[#793E25] hover:bg-[#65321E] disabled:bg-[#793E25]/50 text-white rounded-lg px-5 py-2.5 text-sm font-medium cursor-pointer">
+            className={`${primaryButton} min-h-11 w-full sm:w-auto`}>
+            <Save size={16} aria-hidden />
             {isPending ? "Saving..." : "Save Store Settings"}
           </button>
         </div>
       </form>
-    </div>
+    </section>
   );
 }

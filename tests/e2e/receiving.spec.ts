@@ -37,6 +37,7 @@ test("receiving matches Products navigation and preserves stock through draft, p
     await expect(page.getByRole("tab", { name: "ผู้จำหน่าย" })).toHaveAttribute("aria-selected", "true");
     await page.getByRole("button", { name: "เพิ่มผู้จำหน่าย" }).click();
     let dialog = page.getByRole("dialog");
+    await expect(dialog.getByLabel("ชื่อผู้จำหน่าย")).toBeFocused();
     await dialog.getByLabel("ชื่อผู้จำหน่าย").fill(supplier);
     await dialog.getByLabel("โทรศัพท์").fill("020000001");
     await dialog.getByRole("button", { name: "บันทึกผู้จำหน่าย" }).click();
@@ -50,7 +51,7 @@ test("receiving matches Products navigation and preserves stock through draft, p
 
     await page.getByRole("tab", { name: "สินค้าใกล้หมด" }).click();
     const reorderRow = page.getByRole("row").filter({ hasText: sku });
-    await expect(reorderRow.getByText("3 ถุง", { exact: true })).toBeVisible();
+    await expect(reorderRow.getByRole("cell", { name: "3 ถุง", exact: true })).toBeVisible();
     await reorderRow.getByRole("button", { name: "รับสินค้า", exact: true }).click();
     dialog = page.getByRole("dialog");
     await expect(dialog.getByRole("combobox", { name: "สินค้า รายการ 1" })).toHaveValue(product.id);
@@ -59,6 +60,9 @@ test("receiving matches Products navigation and preserves stock through draft, p
     await dialog.getByRole("button", { name: "เพิ่มรายการ" }).click();
     await dialog.getByRole("button", { name: "ลบรายการ 2" }).click();
     await dialog.getByLabel("จำนวน รายการ 1").fill("3");
+    await dialog.getByLabel("ต้นทุนต่อหน่วย รายการ 1").fill("45.555");
+    await dialog.getByRole("button", { name: "บันทึกฉบับร่าง" }).click();
+    await expect(dialog.getByRole("alert")).toContainText("กรุณาระบุต้นทุนเป็นเงินบาท");
     await dialog.getByLabel("ต้นทุนต่อหน่วย รายการ 1").fill("45.50");
     await dialog.getByRole("button", { name: "บันทึกฉบับร่าง" }).click();
 
@@ -70,6 +74,7 @@ test("receiving matches Products navigation and preserves stock through draft, p
     await search.fill("ไม่มีรายการนี้");
     await expect(page.getByText("ไม่พบรายการที่ตรงกับการค้นหาหรือตัวกรอง")).toBeVisible();
     await page.getByRole("button", { name: "ล้างคำค้นหา" }).click();
+    await expect(search).toBeFocused();
     await receiptRow.getByRole("button", { name: "รับเข้าสต็อก" }).click();
     await page.getByRole("dialog").press("Escape");
     await expect(receiptRow.getByRole("button", { name: "รับเข้าสต็อก" })).toBeFocused();
@@ -79,16 +84,28 @@ test("receiving matches Products navigation and preserves stock through draft, p
     await expect(receiptRow.getByText("อ่านอย่างเดียว")).toBeVisible();
     expect(await stock()).toEqual({ stockQty: 5, priceMinor: 8000 });
 
-    await page.setViewportSize({ width: 390, height: 844 });
     const table = page.getByRole("region", { name: "ตารางเอกสารรับสินค้า" });
-    await expect(table).toBeVisible();
+    await page.setViewportSize({ width: 768, height: 1024 });
     expect(await table.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
-    expect(await page.locator("body").evaluate(element => element.scrollWidth <= window.innerWidth)).toBe(true);
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(receiptRow).toBeVisible();
+      expect(await table.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+      expect(await page.getByRole("tablist").evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+      expect(await page.locator("main").evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+    }
+    await page.setViewportSize({ width: 390, height: 640 });
     await page.getByRole("button", { name: "สร้างเอกสารรับสินค้า" }).click();
     dialog = page.getByRole("dialog");
+    await expect(dialog.getByLabel("เลขที่เอกสาร")).toBeFocused();
+    expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
     const cancelNo = "CANCEL-" + suffix;
     await dialog.getByLabel("เลขที่เอกสาร").fill(cancelNo);
     await dialog.getByLabel("สินค้า รายการ 1").selectOption(product.id);
+    await dialog.getByLabel("ต้นทุนต่อหน่วย รายการ 1").fill("45.555");
+    await dialog.getByRole("button", { name: "บันทึกฉบับร่าง" }).click();
+    await expect(dialog.getByRole("alert")).toBeInViewport();
+    await dialog.getByLabel("ต้นทุนต่อหน่วย รายการ 1").clear();
     await dialog.getByRole("button", { name: "บันทึกฉบับร่าง" }).click();
     const cancelRow = page.getByRole("row").filter({ hasText: cancelNo });
     await cancelRow.getByRole("button", { name: "ยกเลิกฉบับร่าง" }).click();
@@ -98,6 +115,9 @@ test("receiving matches Products navigation and preserves stock through draft, p
     await page.getByLabel("กรองสถานะเอกสาร").selectOption("CANCELLED");
     await expect(receiptRow).toHaveCount(0);
     await expect(cancelRow).toBeVisible();
+    await page.getByRole("button", { name: "ล้างตัวกรอง" }).click();
+    await expect(receiptRow).toBeVisible();
+    await expect(page.getByLabel("กรองสถานะเอกสาร")).toHaveValue("all");
   } finally {
     await db.close();
   }

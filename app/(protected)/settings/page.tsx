@@ -1,5 +1,6 @@
 import StoreSettingsPanel from "@/components/settings/StoreSettingsPanel";
 import UserManagementPanel from "@/components/settings/UserManagementPanel";
+import { pageStyle, titleStyle } from "@/components/ui/styles";
 import { requireRole } from "@/lib/server/auth";
 import { db } from "@/lib/server/db";
 import { getStoreSettings } from "@/modules/settings/service";
@@ -13,10 +14,11 @@ export default async function SettingsPage() {
   ]);
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
-      <h1 className="mb-6 text-3xl font-bold text-[#30241F] sm:text-4xl">
-        ตั้งค่าร้าน (Settings)
-      </h1>
+    <div className={pageStyle}>
+      <header>
+        <h1 className={titleStyle}>ตั้งค่าร้าน (Settings)</h1>
+        <p className="mt-1 text-sm text-muted">Manage store details, receipts, and staff accounts.</p>
+      </header>
 
       <StoreSettingsPanel initialSettings={settings} />
 

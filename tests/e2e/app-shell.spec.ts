@@ -345,23 +345,37 @@ test("top bar searches real data, saves branch context and persists scoped notif
 
     const bell = header.getByRole("button", { name: /การแจ้งเตือน/ });
     await expect(bell).toHaveAccessibleName(/ยังไม่อ่าน/);
+    const unreadBadge = bell.locator("[data-notification-count]");
+    const unreadBefore = Number(await unreadBadge.textContent());
     await bell.click();
     const notifications = page.getByRole("dialog", { name: "การแจ้งเตือน" });
+    await expect(bell).toHaveAttribute("aria-expanded", "true");
+    const bellBox = await bell.boundingBox();
+    const panelBox = await notifications.boundingBox();
+    expect(panelBox!.y).toBeGreaterThanOrEqual(bellBox!.y + bellBox!.height);
     const markRead = notifications.getByRole("button", { name: /ทำเครื่องหมายว่าอ่านแล้ว บันทึกรับสินค้าเข้าสต็อกแล้ว/ }).first();
     await markRead.click();
     await expect.poll(() => prisma.notificationRead.findUnique({ where: { userId_auditId: { userId: manager.id, auditId: receivingEvent.id } } })).not.toBeNull();
+    if (unreadBefore === 1) await expect(unreadBadge).toHaveCount(0);
+    else await expect(unreadBadge).toHaveText(String(unreadBefore - 1));
     await page.reload();
     await bell.click();
     await expect(notifications.getByRole("link", { name: /บันทึกรับสินค้าเข้าสต็อกแล้ว/ }).first()).toBeVisible();
     const persisted = await (await page.request.get("/api/notifications")).json();
     expect(persisted.find((item: { id: string }) => item.id === receivingEvent.id)?.read).toBe(true);
     await page.keyboard.press("Escape");
+    await expect(notifications).toBeHidden();
+    await expect(bell).toBeFocused();
     await header.getByLabel("บัญชีผู้ใช้").click();
     await header.getByRole("button", { name: "ออกจากระบบ" }).click();
     await expect(page).toHaveURL("/login");
 
     await page.setViewportSize({ width: 320, height: 600 });
     const cashier = await signIn(page, "CASHIER");
+    await bell.click();
+    await expect(notifications.getByText("ยังไม่มีการแจ้งเตือน")).toBeVisible();
+    await expect(unreadBadge).toHaveCount(0);
+    await bell.click();
     const shiftEvent = await prisma.auditLog.create({ data: {
       actorId: cashier.id, action: "SHIFT_OPENED", entityType: "Shift", entityId: suffix,
     } });
@@ -372,6 +386,19 @@ test("top bar searches real data, saves branch context and persists scoped notif
     const scopedNotifications = await (await page.request.get("/api/notifications")).json();
     expect(scopedNotifications.map((item: { id: string }) => item.id)).toEqual([shiftEvent.id]);
     await expect(header.evaluate((element) => element.scrollWidth - element.clientWidth)).resolves.toBeLessThanOrEqual(1);
+    await bell.click();
+    const shiftLink = notifications.getByRole("link", { name: /เปิดกะแคชเชียร์แล้ว/ });
+    await expect(shiftLink).toBeVisible();
+    await expect(unreadBadge).toHaveText("1");
+    const mobileBox = await notifications.boundingBox();
+    expect(mobileBox!.x).toBeGreaterThanOrEqual(0);
+    expect(mobileBox!.x + mobileBox!.width).toBeLessThanOrEqual(320);
+    await header.getByText("Marvelle POS", { exact: true }).click();
+    await expect(notifications).toBeHidden();
+    await bell.click();
+    await shiftLink.click();
+    await expect(page).toHaveURL("/shifts");
+    await expect(notifications).toBeHidden();
     await header.getByRole("button", { name: "ค้นหาทั่วระบบ", exact: true }).click();
     await input.fill(sku);
     await search.getByRole("link", { name: new RegExp(sku) }).click();

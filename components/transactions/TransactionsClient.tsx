@@ -2,7 +2,13 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { Ban, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, ReceiptText, Search, SlidersHorizontal } from "lucide-react";
 import ReceiptModal from "@/components/pos/ReceiptModal";
+import Dialog from "@/components/ui/Dialog";
+import {
+  dangerButton, inputStyle, labelStyle, pageStyle, panelStyle, primaryButton,
+  rowAction, secondaryButton, titleStyle,
+} from "@/components/ui/styles";
 import { DEFAULT_LOCALE, DEFAULT_TIMEZONE, formatThb } from "@/lib/currency";
 import {
   getSaleReceiptAction,
@@ -10,6 +16,18 @@ import {
 } from "@/modules/sales/actions";
 import type { SaleListResult, SaleSummaryDTO } from "@/modules/sales/queries";
 import type { ReceiptDTO } from "@/modules/sales/service";
+
+const columns = [
+  { label: "Invoice", align: "" },
+  { label: "Date (Bangkok)", align: "" },
+  { label: "Cashier", align: "" },
+  { label: "Items", align: "xl:text-right" },
+  { label: "Total (THB)", align: "xl:text-right" },
+  { label: "Status", align: "" },
+  { label: "Actions", align: "xl:text-right" },
+];
+
+const mobileLabel = "mb-0.5 block text-xs font-medium text-muted xl:hidden";
 
 interface TransactionsClientProps {
   initialData: SaleListResult;
@@ -38,6 +56,7 @@ export default function TransactionsClient({
   const [fromDate, setFromDate] = useState(initialFromDate);
   const [toDate, setToDate] = useState(initialToDate);
 
+  const [loadingReceiptId, setLoadingReceiptId] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<ReceiptDTO | null>(null);
   const [voidTarget, setVoidTarget] = useState<SaleSummaryDTO | null>(null);
   const [voidReason, setVoidReason] = useState("");
@@ -46,8 +65,15 @@ export default function TransactionsClient({
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     text: string;
+    saleId?: string;
   } | null>(null);
   const [isPending, startTransition] = useTransition();
+  const [isFiltering, startFilterTransition] = useTransition();
+
+  const dismissVoid = () => {
+    setVoidTarget(null);
+    setFeedback(null);
+  };
 
   const navigateWithFilters = (nextPage: number) => {
     const params = new URLSearchParams();
@@ -57,18 +83,27 @@ export default function TransactionsClient({
     if (toDate) params.set("to", toDate);
     if (nextPage > 1) params.set("page", String(nextPage));
     const qs = params.toString();
-    router.push(qs ? `/transactions?${qs}` : "/transactions");
+    startFilterTransition(() => {
+      router.push(qs ? `/transactions?${qs}` : "/transactions");
+    });
   };
 
   const handleOpenReceipt = (saleId: string) => {
     setFeedback(null);
+    setLoadingReceiptId(saleId);
     startTransition(async () => {
-      const res = await getSaleReceiptAction(saleId);
-      if (!res.ok) {
-        setFeedback({ type: "error", text: res.message });
-        return;
+      try {
+        const res = await getSaleReceiptAction(saleId);
+        if (!res.ok) {
+          setFeedback({ type: "error", text: res.message, saleId });
+          return;
+        }
+        setReceipt(res.data);
+      } catch {
+        setFeedback({ type: "error", text: "Could not load this receipt. Please try again.", saleId });
+      } finally {
+        setLoadingReceiptId(null);
       }
-      setReceipt(res.data);
     });
   };
 
@@ -78,25 +113,32 @@ export default function TransactionsClient({
     setFeedback(null);
 
     startTransition(async () => {
-      const res = await voidSaleAction({
-        saleId: voidTarget.id,
-        reason: voidReason,
-        refundConfirmed,
-      });
+      try {
+        const res = await voidSaleAction({
+          saleId: voidTarget.id,
+          reason: voidReason,
+          refundConfirmed,
+        });
 
-      if (!res.ok) {
-        setFeedback({ type: "error", text: res.message });
-        return;
+        if (!res.ok) {
+          setFeedback({ type: "error", text: res.message });
+          return;
+        }
+
+        setVoidTarget(null);
+        setVoidReason("");
+        setRefundConfirmed(false);
+        setFeedback({
+          type: "success",
+          text: `Voided invoice ${res.data.invoiceNo}. Stock has been reversed and cash refund recorded.`,
+        });
+        router.refresh();
+      } catch {
+        setFeedback({
+          type: "error",
+          text: "Could not confirm the void. Review the transaction status before retrying.",
+        });
       }
-
-      setVoidTarget(null);
-      setVoidReason("");
-      setRefundConfirmed(false);
-      setFeedback({
-        type: "success",
-        text: `Voided invoice ${res.data.invoiceNo}. Stock has been reversed and cash refund recorded.`,
-      });
-      router.refresh();
     });
   };
 
@@ -105,292 +147,335 @@ export default function TransactionsClient({
       timeZone: DEFAULT_TIMEZONE,
     });
 
-  return (
-    <div className="p-8">
-      <div className="mb-8">
-        <h1 className="text-5xl font-bold">Transactions</h1>
-        <p className="text-gray-500 mt-2">
-          {isScopedToOwnSales
-            ? "Your recorded sales history and receipt reprints (Asia/Bangkok)"
-            : "Store sales history, receipt reprints, and audited void management (Asia/Bangkok)"}
-        </p>
-      </div>
+  const filtered = Boolean(initialInvoice || initialStatus !== "all" || initialFromDate || initialToDate);
+  const FeedbackIcon = feedback?.type === "success" ? CircleCheck : CircleAlert;
 
-      {feedback && (
+  return (
+    <div className={pageStyle}>
+      <header>
+        <h1 className={titleStyle}>Transactions</h1>
+        <p className="mt-1 text-sm text-muted">
+          {isScopedToOwnSales
+            ? "Your sales history and receipt reprints"
+            : "Store sales history, receipt reprints, and audited voids"}{" "}
+          <span className="whitespace-nowrap">· {DEFAULT_TIMEZONE}</span>
+        </p>
+      </header>
+
+      {feedback && !feedback.saleId && !voidTarget && (
         <div
-          role="status"
-          className={`mb-6 rounded-lg px-4 py-3 text-sm border ${
-            feedback.type === "success"
-              ? "bg-green-50 border-green-200 text-green-800"
-              : "bg-red-50 border-red-200 text-red-700"
+          role={feedback.type === "success" ? "status" : "alert"}
+          className={`flex items-start gap-2.5 rounded-xl px-4 py-3 text-sm ${
+            feedback.type === "success" ? "bg-success-bg text-success" : "bg-danger-bg text-danger"
           }`}>
-          {feedback.text}
+          <FeedbackIcon size={17} aria-hidden="true" className="mt-0.5 shrink-0" />
+          <p>{feedback.text}</p>
         </div>
       )}
 
-      {/* Summary bar reconciling with Dashboard */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
-        <div className="bg-white rounded-xl shadow p-6">
-          <p className="text-sm text-gray-500">
-            Completed Sales (Filtered Range)
-          </p>
-          <div className="flex items-baseline justify-between mt-2">
-            <h2 className="text-3xl font-bold text-[#793E25]">
-              {formatThb(initialData.summary.completedTotalMinor)}
-            </h2>
-            <span className="text-sm text-gray-600">
-              {initialData.summary.completedCount} orders
-            </span>
+      <section aria-label="Sales summary" className="grid gap-3 sm:grid-cols-2">
+        <article className={`${panelStyle} flex items-start gap-3.5 p-4 sm:p-5`}>
+          <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-success-bg text-success">
+            <ReceiptText size={18} aria-hidden="true" />
           </div>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-sm font-semibold">Completed sales</h2>
+            <p className="mt-0.5 text-xs text-muted">Filtered range</p>
+            <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+              <p className="wrap-anywhere text-2xl font-bold tracking-tight tabular-nums">
+                {formatThb(initialData.summary.completedTotalMinor)}
+              </p>
+              <p className="text-sm text-muted tabular-nums">{initialData.summary.completedCount} orders</p>
+            </div>
+          </div>
+        </article>
+        <article className={`${panelStyle} flex items-start gap-3.5 p-4 sm:p-5`}>
+          <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-danger-bg text-danger">
+            <Ban size={18} aria-hidden="true" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-sm font-semibold">Voided sales</h2>
+            <p className="mt-0.5 text-xs text-muted">Excluded from net revenue</p>
+            <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+              <p className="wrap-anywhere text-2xl font-bold tracking-tight text-danger tabular-nums">
+                {formatThb(initialData.summary.voidedTotalMinor)}
+              </p>
+              <p className="text-sm text-muted tabular-nums">{initialData.summary.voidedCount} voided</p>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <section aria-labelledby="transaction-history-title" className={`${panelStyle} overflow-hidden`}>
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4 sm:px-5">
+          <h2 id="transaction-history-title" className="text-base font-semibold">Sales history</h2>
+          <p aria-live="polite" className="text-xs text-muted tabular-nums">
+            {isFiltering ? "Updating transactions…" : `${initialData.totalCount} records`}
+          </p>
         </div>
 
-        <div className="bg-white rounded-xl shadow p-6">
-          <p className="text-sm text-gray-500">
-            Voided Sales (Excluded from Net Revenue)
-          </p>
-          <div className="flex items-baseline justify-between mt-2">
-            <h2 className="text-3xl font-bold text-red-600">
-              {formatThb(initialData.summary.voidedTotalMinor)}
-            </h2>
-            <span className="text-sm text-gray-600">
-              {initialData.summary.voidedCount} voided
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            navigateWithFilters(1);
+          }}
+          className="grid grid-cols-2 items-end gap-3 border-b border-border-warm px-4 py-4 sm:px-5 xl:grid-cols-[minmax(10rem,1.5fr)_repeat(3,minmax(8rem,1fr))_auto]">
+          <label className={`${labelStyle} col-span-2 xl:col-span-1`}>
+            Invoice
+            <span className="relative block">
+              <Search size={16} aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
+              <input
+                type="search"
+                placeholder="Search invoice..."
+                value={invoice}
+                onChange={(e) => setInvoice(e.target.value)}
+                className={`${inputStyle} min-h-11 pl-9`}
+              />
             </span>
-          </div>
-        </div>
-      </div>
+          </label>
+          <label className={`${labelStyle} col-span-2 xl:col-span-1`}>
+            Status
+            <select
+              value={status}
+              onChange={(e) => setStatus(e.target.value as "all" | "COMPLETED" | "VOIDED")}
+              className={`${inputStyle} min-h-11`}>
+              <option value="all">All Status</option>
+              <option value="COMPLETED">Completed</option>
+              <option value="VOIDED">Voided</option>
+            </select>
+          </label>
+          <label className={labelStyle}>
+            From date
+            <input
+              type="date"
+              value={fromDate}
+              onChange={(e) => setFromDate(e.target.value)}
+              className={`${inputStyle} min-h-11`}
+            />
+          </label>
+          <label className={labelStyle}>
+            To date
+            <input
+              type="date"
+              value={toDate}
+              onChange={(e) => setToDate(e.target.value)}
+              className={`${inputStyle} min-h-11`}
+            />
+          </label>
+          <button
+            type="submit"
+            disabled={isPending || isFiltering}
+            className={`${primaryButton} col-span-2 min-h-11 xl:col-span-1`}>
+            <SlidersHorizontal size={16} aria-hidden="true" />
+            Apply Filters
+          </button>
+        </form>
 
-      {/* Filters */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          navigateWithFilters(1);
-        }}
-        className="bg-white rounded-xl shadow p-5 mb-8 grid grid-cols-1 md:grid-cols-5 gap-3">
-        <input
-          type="text"
-          placeholder="Search invoice..."
-          value={invoice}
-          onChange={(e) => setInvoice(e.target.value)}
-          className="border border-gray-300 rounded-lg px-3 py-2.5 text-sm"
-        />
-
-        <select
-          value={status}
-          onChange={(e) =>
-            setStatus(e.target.value as "all" | "COMPLETED" | "VOIDED")
-          }
-          className="border border-gray-300 rounded-lg px-3 py-2.5 text-sm bg-white">
-          <option value="all">All Status</option>
-          <option value="COMPLETED">Completed</option>
-          <option value="VOIDED">Voided</option>
-        </select>
-
-        <input
-          type="date"
-          aria-label="From date"
-          value={fromDate}
-          onChange={(e) => setFromDate(e.target.value)}
-          className="border border-gray-300 rounded-lg px-3 py-2.5 text-sm"
-        />
-
-        <input
-          type="date"
-          aria-label="To date"
-          value={toDate}
-          onChange={(e) => setToDate(e.target.value)}
-          className="border border-gray-300 rounded-lg px-3 py-2.5 text-sm"
-        />
-
-        <button
-          type="submit"
-          disabled={isPending}
-          className="bg-[#793E25] hover:bg-[#65321E] text-white rounded-lg px-4 py-2.5 text-sm font-medium cursor-pointer">
-          Apply Filters
-        </button>
-      </form>
-
-      {/* Transactions Table */}
-      <div className="bg-white rounded-xl shadow overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b text-left text-gray-600">
-                <th className="p-4">Invoice</th>
-                <th className="p-4">Date (Bangkok)</th>
-                <th className="p-4">Cashier</th>
-                <th className="p-4">Items</th>
-                <th className="p-4">Total (THB)</th>
-                <th className="p-4">Status</th>
-                <th className="p-4">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {initialData.items.map((sale) => (
-                <tr key={sale.id} className="border-b hover:bg-gray-50">
-                  <td className="p-4 font-mono text-xs break-all">
-                    {sale.invoiceNo}
-                  </td>
-                  <td className="p-4 whitespace-nowrap">
-                    {formatDateTime(sale.createdAt)}
-                  </td>
-                  <td className="p-4">{sale.cashierName}</td>
-                  <td className="p-4">{sale.itemCount}</td>
-                  <td className="p-4 font-semibold">
-                    {formatThb(sale.totalMinor)}
-                  </td>
-                  <td className="p-4">
-                    <span
-                      className={`inline-block px-2.5 py-0.5 rounded text-xs font-semibold ${
-                        sale.status === "COMPLETED"
-                          ? "bg-green-100 text-green-800"
-                          : "bg-red-100 text-red-700"
+        {initialData.items.length > 0 ? (
+          <div
+            role="region"
+            aria-labelledby="transaction-history-title"
+            aria-busy={isFiltering}
+            tabIndex={0}
+            className="scrollbar-subtle focus-visible:-outline-offset-2 xl:overflow-x-auto">
+            <table role="table" className="w-full border-collapse text-left text-sm max-xl:block xl:min-w-[850px]">
+              <thead role="rowgroup" className="max-xl:sr-only">
+                <tr role="row">
+                  {columns.map(({ label, align }) => (
+                    <th
+                      key={label}
+                      scope="col"
+                      role="columnheader"
+                      className={`border-b border-border-warm bg-canvas px-4 py-3 text-xs font-semibold whitespace-nowrap text-muted ${align}`}>
+                      {label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody role="rowgroup" className="max-xl:block">
+                {initialData.items.map((sale) => (
+                  <tr
+                    key={sale.id}
+                    role="row"
+                    className="border-b border-border-warm/70 last:border-b-0 max-xl:grid max-xl:grid-cols-2 max-xl:gap-3 max-xl:p-4 xl:hover:bg-canvas/65 xl:[&>td]:px-4 xl:[&>td]:py-3 xl:[&>td]:align-top">
+                    <td role="cell" className="min-w-0 wrap-anywhere max-xl:col-span-2">
+                      <span aria-hidden="true" className={mobileLabel}>Invoice</span>
+                      <span className="font-mono text-xs font-semibold">{sale.invoiceNo}</span>
+                    </td>
+                    <td role="cell" className="min-w-0 text-muted max-xl:col-span-2 xl:whitespace-nowrap">
+                      <span aria-hidden="true" className={mobileLabel}>Date (Bangkok)</span>
+                      {formatDateTime(sale.createdAt)}
+                    </td>
+                    <td role="cell" className="min-w-0 wrap-anywhere">
+                      <span aria-hidden="true" className={mobileLabel}>Cashier</span>
+                      {sale.cashierName}
+                    </td>
+                    <td role="cell" className="tabular-nums xl:text-right">
+                      <span aria-hidden="true" className={mobileLabel}>Items</span>
+                      {sale.itemCount}
+                    </td>
+                    <td role="cell" className="min-w-0 font-semibold tabular-nums max-xl:wrap-anywhere xl:text-right xl:whitespace-nowrap">
+                      <span aria-hidden="true" className={mobileLabel}>Total (THB)</span>
+                      {formatThb(sale.totalMinor)}
+                    </td>
+                    <td role="cell" className="min-w-0 wrap-anywhere">
+                      <span aria-hidden="true" className={mobileLabel}>Status</span>
+                      <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${
+                        sale.status === "COMPLETED" ? "bg-success-bg text-success" : "bg-danger-bg text-danger"
                       }`}>
-                      {sale.status}
-                    </span>
-                    {sale.status === "VOIDED" && (
-                      <div className="text-xs text-gray-500 mt-1">
-                        <p>Reason: {sale.voidReason}</p>
-                        {sale.refundConfirmedAt && (
-                          <p>
-                            Cash refund recorded by{" "}
-                            {sale.voidedByUsername ?? "manager"}
-                          </p>
-                        )}
-                      </div>
-                    )}
-                  </td>
-                  <td className="p-4">
-                    <div className="flex flex-wrap gap-3">
-                      <button
-                        type="button"
-                        disabled={isPending}
-                        onClick={() => handleOpenReceipt(sale.id)}
-                        className="text-[#793E25] hover:underline cursor-pointer disabled:opacity-50">
-                        Receipt / Reprint
-                      </button>
-
-                      {canVoid && sale.status === "COMPLETED" && (
+                        {sale.status}
+                      </span>
+                      {sale.status === "VOIDED" && (
+                        <div className="mt-1 space-y-0.5 text-xs text-muted xl:min-w-32">
+                          <p>Reason: {sale.voidReason}</p>
+                          {sale.refundConfirmedAt && (
+                            <p>Cash refund recorded by {sale.voidedByUsername ?? "manager"}</p>
+                          )}
+                        </div>
+                      )}
+                    </td>
+                    <td role="cell" className="max-xl:col-span-2 max-xl:border-t max-xl:border-border-warm/70 max-xl:pt-3">
+                      <div className="flex flex-wrap gap-2 xl:justify-end">
                         <button
                           type="button"
-                          disabled={isPending}
-                          onClick={() => {
-                            setFeedback(null);
-                            setVoidTarget(sale);
-                            setVoidReason("");
-                            setRefundConfirmed(false);
-                          }}
-                          className="text-red-600 hover:underline cursor-pointer disabled:opacity-50">
-                          Void
+                          disabled={isPending || isFiltering}
+                          onClick={() => handleOpenReceipt(sale.id)}
+                          className={`${rowAction} whitespace-nowrap text-primary hover:bg-canvas`}>
+                          <ReceiptText size={15} aria-hidden="true" />
+                          {loadingReceiptId === sale.id ? "Loading receipt…" : "Receipt / Reprint"}
                         </button>
+                        {canVoid && sale.status === "COMPLETED" && (
+                          <button
+                            type="button"
+                            disabled={isPending || isFiltering}
+                            onClick={() => {
+                              setFeedback(null);
+                              setVoidTarget(sale);
+                              setVoidReason("");
+                              setRefundConfirmed(false);
+                            }}
+                            className={`${rowAction} text-danger hover:bg-danger-bg`}>
+                            Void
+                          </button>
+                        )}
+                      </div>
+                      {feedback?.saleId === sale.id && (
+                        <p role="alert" className="mt-2 rounded-lg bg-danger-bg px-3 py-2 text-xs text-danger">
+                          {feedback.text}
+                        </p>
                       )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        {initialData.items.length === 0 && (
-          <div className="p-10 text-center text-gray-500">
-            No transactions match your filters.
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="flex min-h-48 flex-col items-center justify-center gap-2 px-5 py-10 text-center">
+            <div className="mb-1 grid size-11 place-items-center rounded-full bg-canvas text-muted">
+              {filtered ? <Search size={20} aria-hidden="true" /> : <ReceiptText size={20} aria-hidden="true" />}
+            </div>
+            <p role="status" className="text-sm font-semibold">
+              {filtered ? "No transactions match your filters." : "No transactions recorded yet."}
+            </p>
           </div>
         )}
 
         {initialData.totalPages > 1 && (
-          <div className="flex items-center justify-between px-5 py-4 border-t text-sm text-gray-600">
-            <span>
-              Page {initialData.page} of {initialData.totalPages} (
-              {initialData.totalCount} records)
-            </span>
-            <div className="flex gap-2">
+          <nav
+            aria-label="Transaction pages"
+            className="flex flex-wrap items-center justify-between gap-3 border-t border-border-warm bg-canvas/60 px-4 py-3 sm:px-5">
+            <p className="text-xs text-muted tabular-nums">
+              Page {initialData.page} of {initialData.totalPages}
+            </p>
+            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                disabled={initialData.page <= 1}
+                disabled={isPending || isFiltering || initialData.page <= 1}
                 onClick={() => navigateWithFilters(initialData.page - 1)}
-                className="px-3 py-1.5 border rounded-lg disabled:opacity-40 cursor-pointer">
+                className={secondaryButton}>
+                <ChevronLeft size={16} aria-hidden="true" />
                 Previous
               </button>
               <button
                 type="button"
-                disabled={initialData.page >= initialData.totalPages}
+                disabled={isPending || isFiltering || initialData.page >= initialData.totalPages}
                 onClick={() => navigateWithFilters(initialData.page + 1)}
-                className="px-3 py-1.5 border rounded-lg disabled:opacity-40 cursor-pointer">
+                className={secondaryButton}>
                 Next
+                <ChevronRight size={16} aria-hidden="true" />
               </button>
             </div>
-          </div>
+          </nav>
         )}
-      </div>
+      </section>
 
-      {/* Immutable Receipt Reprint Modal */}
       {receipt && (
         <ReceiptModal receipt={receipt} isReprint onClose={() => setReceipt(null)} />
       )}
 
-      {/* Manager Void Confirmation Modal */}
       {voidTarget && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-6">
-            <h2 className="text-2xl font-bold text-red-700 mb-2">Void Sale</h2>
-            <p className="text-sm text-gray-600 mb-4">
-              Invoice <strong className="font-mono">{voidTarget.invoiceNo}</strong>{" "}
-              ({formatThb(voidTarget.totalMinor)}). Voiding reverses stock once
-              and records an audit entry. This action cannot be undone.
-            </p>
-
-            <form onSubmit={handleConfirmVoid} className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium mb-1">
-                  Void Reason (required)
-                </label>
-                <textarea
-                  required
-                  minLength={3}
-                  rows={3}
-                  value={voidReason}
-                  onChange={(e) => setVoidReason(e.target.value)}
-                  disabled={isPending}
-                  placeholder="e.g. Customer returned order before pickup"
-                  className="w-full border rounded-lg px-3 py-2 text-sm"
-                />
-              </div>
-
-              <label className="flex items-start gap-2.5 text-sm text-gray-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={refundConfirmed}
-                  onChange={(e) => setRefundConfirmed(e.target.checked)}
-                  disabled={isPending}
-                  className="mt-1"
-                />
-                <span>
-                  I confirm that the cash refund of{" "}
-                  <strong>{formatThb(voidTarget.totalMinor)}</strong> has been
-                  handed back to the customer (no automatic electronic refund is
-                  performed).
-                </span>
-              </label>
-
-              <div className="flex justify-end gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setVoidTarget(null)}
-                  className="px-4 py-2 rounded-lg border cursor-pointer">
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={
-                    isPending || !refundConfirmed || voidReason.trim().length < 3
-                  }
-                  className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white font-medium cursor-pointer disabled:opacity-50">
-                  {isPending ? "Voiding..." : "Confirm Void"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <Dialog
+          title="Void Sale"
+          onClose={dismissVoid}
+          busy={isPending}
+          footer={
+            <>
+              <button type="button" onClick={dismissVoid} disabled={isPending} className={secondaryButton}>
+                Cancel
+              </button>
+              <button
+                type="submit"
+                form="void-sale-form"
+                disabled={isPending || !refundConfirmed || voidReason.trim().length < 3}
+                className={dangerButton}>
+                {isPending ? "Voiding..." : "Confirm Void"}
+              </button>
+            </>
+          }>
+          <form id="void-sale-form" onSubmit={handleConfirmVoid} className="space-y-4">
+            <div className="rounded-xl bg-danger-bg px-4 py-3 text-sm text-danger">
+              <p>
+                Invoice <strong className="font-mono wrap-anywhere">{voidTarget.invoiceNo}</strong>{" "}
+                <strong className="tabular-nums">({formatThb(voidTarget.totalMinor)})</strong>
+              </p>
+              <p className="mt-1">Voiding reverses stock once and records an audit entry. This action cannot be undone.</p>
+            </div>
+            <label className={labelStyle}>
+              Void Reason (required)
+              <textarea
+                required
+                data-initial-focus
+                minLength={3}
+                rows={3}
+                value={voidReason}
+                onChange={(e) => setVoidReason(e.target.value)}
+                disabled={isPending}
+                placeholder="e.g. Customer returned order before pickup"
+                className={inputStyle}
+              />
+            </label>
+            <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border-warm bg-canvas/65 p-3 text-sm text-ink">
+              <input
+                type="checkbox"
+                checked={refundConfirmed}
+                onChange={(e) => setRefundConfirmed(e.target.checked)}
+                disabled={isPending}
+                className="mt-0.5 size-4 shrink-0 cursor-pointer accent-primary disabled:cursor-not-allowed"
+              />
+              <span>
+                I confirm that the cash refund of{" "}
+                <strong>{formatThb(voidTarget.totalMinor)}</strong> has been
+                handed back to the customer. No automatic electronic refund is performed.
+              </span>
+            </label>
+            {feedback?.type === "error" && (
+              <p role="alert" className="rounded-xl bg-danger-bg px-4 py-3 text-sm text-danger">
+                {feedback.text}
+              </p>
+            )}
+          </form>
+        </Dialog>
       )}
     </div>
   );

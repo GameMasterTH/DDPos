@@ -1,5 +1,8 @@
 "use client";
 
+import Dialog from "@/components/ui/Dialog";
+import { primaryButton, secondaryButton } from "@/components/ui/styles";
+import { Printer } from "lucide-react";
 import { useState } from "react";
 import { DEFAULT_LOCALE, DEFAULT_TIMEZONE, formatThb } from "@/lib/currency";
 import type { ReceiptDTO } from "@/modules/sales/service";
@@ -64,40 +67,40 @@ export default function ReceiptModal({
   );
 
   return (
-    <div className="print-overlay fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#30241F]/50 p-4 sm:p-6">
+    <Dialog title="Transaction Receipt" width={`print-overlay ${MODAL_WIDTH_BY_SIZE[paperSize]}`} onClose={onClose}>
       <div
         id="receipt"
         data-paper-size={paperSize}
-        className={`my-8 max-h-[90vh] w-full overflow-y-auto rounded-[16px] border border-[#E5DFD9] bg-white p-6 text-[#30241F] shadow-xl ${MODAL_WIDTH_BY_SIZE[paperSize]} transition-[max-width] duration-150`}>
-        <div className="mb-5 border-b border-[#E5DFD9] pb-4 text-center">
-          <h2 className="break-words text-3xl font-bold text-[#30241F]">
+        className="text-ink [overflow-wrap:anywhere]">
+        <div className="mb-5 border-b border-border-warm pb-4 text-center">
+          <h2 className="break-words text-2xl font-bold text-ink">
             {receipt.storeSnapshot.storeName}
           </h2>
 
           {receipt.storeSnapshot.address && (
-            <p className="mt-1 break-words text-sm text-[#71665F]">
+            <p className="mt-1 break-words text-sm text-muted">
               {receipt.storeSnapshot.address}
             </p>
           )}
 
           {receipt.storeSnapshot.contact && (
-            <p className="break-words text-sm text-[#71665F]">
+            <p className="break-words text-sm text-muted">
               {receipt.storeSnapshot.contact}
             </p>
           )}
 
-          <p className="mt-1 text-sm text-[#71665F]">Transaction Receipt</p>
+          <p className="hidden print:block">Transaction Receipt</p>
 
           {(isReprint || receipt.status === "VOIDED") && (
             <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
               {isReprint && (
-                <p className="inline-block rounded border border-[#99500F]/40 bg-[#FFF1DF] px-3 py-1 text-xs font-bold uppercase text-[#99500F]">
+                <p className="inline-block rounded border border-warning/40 bg-warning-bg px-3 py-1 text-xs font-bold uppercase text-warning">
                   สำเนา (REPRINT)
                 </p>
               )}
 
               {receipt.status === "VOIDED" && (
-                <p className="inline-block rounded bg-[#FBE8E8] px-3 py-1 text-xs font-bold uppercase text-[#A32F35]">
+                <p className="inline-block rounded bg-danger-bg px-3 py-1 text-xs font-bold uppercase text-danger">
                   VOIDED
                 </p>
               )}
@@ -105,7 +108,7 @@ export default function ReceiptModal({
           )}
         </div>
 
-        <div className="space-y-1 text-sm text-[#30241F]">
+        <div className="space-y-1 text-sm text-ink">
           <p className="break-all">
             <strong>Invoice :</strong> {receipt.invoiceNo}
           </p>
@@ -123,37 +126,37 @@ export default function ReceiptModal({
           </p>
         </div>
 
-        <hr className="my-5 border-[#E5DFD9]" />
+        <hr className="my-5 border-border-warm" />
 
         <div className="space-y-3">
           {receipt.items.map((item) => (
             <div key={item.id} className="receipt-item flex justify-between gap-4">
               <div className="min-w-0">
-                <p className="break-words font-medium text-[#30241F]">
+                <p className="break-words font-medium text-ink">
                   {item.nameSnapshot}
                 </p>
 
                 {item.skuSnapshot && (
-                  <p className="break-words text-xs text-[#71665F]">
+                  <p className="break-words text-xs text-muted">
                     SKU: {item.skuSnapshot}
                   </p>
                 )}
 
-                <p className="text-sm text-[#71665F] tabular-nums">
+                <p className="text-sm text-muted tabular-nums">
                   {item.unitNameSnapshot && item.unitNameSnapshot !== "pcs"
                     ? `${item.qty} ${item.unitNameSnapshot} × ${formatThb(item.unitPriceMinor)}`
                     : `${item.qty} × ${formatThb(item.unitPriceMinor)}`}
                 </p>
               </div>
 
-              <p className="shrink-0 font-semibold text-[#30241F] tabular-nums">
+              <p className="shrink-0 font-semibold text-ink tabular-nums">
                 {formatThb(item.lineTotalMinor)}
               </p>
             </div>
           ))}
         </div>
 
-        <hr className="my-6 border-[#E5DFD9]" />
+        <hr className="my-6 border-border-warm" />
 
         <div className="space-y-2">
           <div className="flex justify-between tabular-nums">
@@ -174,7 +177,7 @@ export default function ReceiptModal({
                 receipt.discounts!.map((discount) => (
                   <div
                     key={discount.id}
-                    className="flex justify-between gap-4 text-sm text-[#28632D]">
+                    className="flex justify-between gap-4 text-sm text-success">
                     <span className="break-words">
                       {discount.promotionNameSnapshot}
                     </span>
@@ -184,7 +187,7 @@ export default function ReceiptModal({
                   </div>
                 ))
               ) : (
-                <div className="flex justify-between text-sm text-[#28632D]">
+                <div className="flex justify-between text-sm text-success">
                   <span>Discount</span>
                   <span className="font-medium tabular-nums">
                     -{formatThb(receipt.discountTotalMinor ?? 0)}
@@ -192,7 +195,7 @@ export default function ReceiptModal({
                 </div>
               )}
 
-              <div className="mt-3 flex justify-between border-t border-[#E5DFD9] pt-3 text-2xl font-bold text-[#793E25] tabular-nums">
+              <div className="mt-3 flex justify-between border-t border-border-warm pt-3 text-xl font-bold text-primary tabular-nums">
                 <span>Net Total</span>
                 <span>{formatThb(receipt.totalMinor)}</span>
               </div>
@@ -204,26 +207,26 @@ export default function ReceiptModal({
                 <span>{formatThb(receipt.subtotalMinor)}</span>
               </div>
 
-              <div className="mt-3 flex justify-between border-t border-[#E5DFD9] pt-3 text-2xl font-bold text-[#793E25] tabular-nums">
+              <div className="mt-3 flex justify-between border-t border-border-warm pt-3 text-xl font-bold text-primary tabular-nums">
                 <span>Total</span>
                 <span>{formatThb(receipt.totalMinor)}</span>
               </div>
             </>
           )}
 
-          <div className="flex justify-between pt-2 text-sm text-[#30241F] tabular-nums">
+          <div className="flex justify-between pt-2 text-sm text-ink tabular-nums">
             <span>Cash Received</span>
             <span>{formatThb(receipt.payment.receivedMinor)}</span>
           </div>
 
-          <div className="flex justify-between text-sm font-semibold text-[#28632D] tabular-nums">
+          <div className="flex justify-between text-sm font-semibold text-success tabular-nums">
             <span>Change</span>
             <span>{formatThb(receipt.payment.changeMinor)}</span>
           </div>
         </div>
 
-        <div className="mt-6 border-t border-[#E5DFD9] pt-6">
-          <div className="break-words text-center text-sm text-[#71665F]">
+        <div className="mt-6 border-t border-border-warm pt-6">
+          <div className="break-words text-center text-sm text-muted">
             <p>
               {receipt.storeSnapshot.receiptFooter ||
                 "Thank you for shopping at Marvelle Cake"}
@@ -233,7 +236,7 @@ export default function ReceiptModal({
 
         <div className="no-print mt-6 space-y-3">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="mr-1 text-xs font-medium text-[#71665F]">
+            <span className="mr-1 text-xs font-medium text-muted">
               Paper size:
             </span>
             {PAPER_SIZE_OPTIONS.map(({ value, label }) => {
@@ -244,10 +247,10 @@ export default function ReceiptModal({
                   type="button"
                   aria-pressed={active}
                   onClick={() => handlePaperSizeChange(value)}
-                  className={`min-h-[36px] cursor-pointer rounded-[10px] border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  className={`min-h-10 cursor-pointer rounded-[10px] border px-3 py-1.5 text-xs font-semibold transition-colors ${
                     active
-                      ? "border-[#793E25] bg-[#793E25] text-white"
-                      : "border-[#E5DFD9] bg-white text-[#30241F] hover:bg-[#F0E0D4]/50"
+                      ? "border-primary bg-primary text-white"
+                      : "border-border-warm bg-white text-ink hover:bg-surface-warm/50"
                   }`}>
                   {label}
                 </button>
@@ -256,7 +259,7 @@ export default function ReceiptModal({
           </div>
 
           {paperSize !== "A4" && (
-            <p className="rounded-[10px] border border-[#99500F]/30 bg-[#FFF1DF] px-3 py-2 text-xs text-[#99500F]">
+            <p className="rounded-[10px] border border-warning/30 bg-warning-bg px-3 py-2 text-xs text-warning">
               Note: Physical thermal printer verification is pending (A4 is the
               store default).
             </p>
@@ -266,19 +269,20 @@ export default function ReceiptModal({
             <button
               type="button"
               onClick={() => window.print()}
-              className="min-h-[48px] flex-1 cursor-pointer rounded-[12px] bg-[#28632D] py-3 font-semibold text-white transition-colors hover:bg-[#1E4C22]">
+              className={primaryButton + " flex-1"}>
+              <Printer size={16} aria-hidden />
               Print Receipt
             </button>
 
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[48px] flex-1 cursor-pointer rounded-[12px] bg-[#793E25] py-3 font-semibold text-white transition-colors hover:bg-[#65321E]">
+              className={secondaryButton + " flex-1"}>
               Close
             </button>
           </div>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }
