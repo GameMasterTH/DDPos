@@ -51,9 +51,10 @@ export async function processNextEvent(db: PrismaClient) {
       requestId, pickupAt: data.pickupAt, items: data.items.map(({ sku, qty }) =>
         ({ productId: products.find(p => p.sku === sku)!.id, qty })),
     });
-    await tx.user.upsert({ where: { id: systemId }, update: {}, create: {
-      id: systemId, username: systemId, active: false, passwordHash: "DISABLED", role: "CASHIER",
-    } });
+    await tx.user.createMany({
+      skipDuplicates: true,
+      data: [{ id: systemId, username: systemId, active: false, passwordHash: "DISABLED", role: "CASHIER" }],
+    });
     const result = await createDraftInTransaction(tx, input, systemId, "LINE",
       new Map(products.map(p => [p.id, p.sku]))).catch(error => {
         if (error instanceof AppError && ["CONFLICT", "VALIDATION_ERROR"].includes(error.code)) return null;
