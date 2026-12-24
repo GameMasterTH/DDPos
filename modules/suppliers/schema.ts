@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { MAX_SAFE_MINOR_INT32 } from "@/lib/currency";
 
+export const MAX_STOCK_RECEIPT_QTY = 1_000_000;
+export const MAX_STOCK_RECEIPT_LINE_TOTAL_MINOR = MAX_SAFE_MINOR_INT32 * MAX_STOCK_RECEIPT_QTY;
+
 export const createSupplierSchema = z.object({
   name: z
     .string()
@@ -35,7 +38,7 @@ export const stockReceiptItemInputSchema = z.object({
     .number()
     .int("Quantity must be a whole number")
     .positive("Quantity must be greater than zero")
-    .max(1_000_000, "Quantity exceeds supported limit"),
+    .max(MAX_STOCK_RECEIPT_QTY, "Quantity exceeds supported limit"),
   unitCostMinor: z
     .number()
     .int("Unit cost must be an integer in satang")
@@ -43,6 +46,16 @@ export const stockReceiptItemInputSchema = z.object({
     .max(MAX_SAFE_MINOR_INT32, "Unit cost exceeds supported limit")
     .nullable()
     .optional(),
+  totalCostMinor: z
+    .number()
+    .int("Total cost must be an integer in satang")
+    .min(0, "Total cost cannot be negative")
+    .max(MAX_STOCK_RECEIPT_LINE_TOTAL_MINOR, "Total cost exceeds supported limit")
+    .nullable()
+    .optional(),
+}).refine(item => item.totalCostMinor == null || item.unitCostMinor == null, {
+  message: "Provide total cost or unit cost.",
+  path: ["totalCostMinor"],
 });
 
 export const createStockReceiptDraftSchema = z.object({

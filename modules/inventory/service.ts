@@ -2,6 +2,8 @@ import type { PrismaClient } from "@/generated/prisma/client";
 import { assertPermission } from "@/lib/server/authorization";
 import { AppError } from "@/lib/server/errors";
 import type { AuthUser } from "@/lib/server/session";
+import { depositAtAverage, withdrawValue } from "@/modules/costing/valuation";
+import { availableStock, lockPhysicalProducts } from "./locks";
 import {
   adjustStockSchema,
   listMovementsSchema,
@@ -50,23 +52,15 @@ export async function adjustStock(
   const input = parsed.data;
 
   return prisma.$transaction(async (tx) => {
-    const product = await tx.product.findUnique({
-      where: { id: input.productId },
-      select: { id: true, sku: true, stockQty: true, isBundle: true },
-    });
+    const [product] = await lockPhysicalProducts(tx, [input.productId]);
 
-    if (!product) {
-      throw new AppError("NOT_FOUND", "Product not found.");
-    }
-
-    if (product.isBundle) {
-      throw new AppError(
-        "CONFLICT",
-        "Cannot adjust stock directly on a virtual bundle SKU.",
-      );
-    }
-
+    let valueDeltaMinor: bigint | null;
     if (input.delta < 0) {
+      if (((await availableStock(tx, [product])).get(product.id) ?? 0) < -input.delta) {
+        throw new AppError("OUT_OF_STOCK", "จำนวนพร้อมขายไม่เพียงพอสำหรับปรับลด");
+      }
+      const cost = await withdrawValue(tx, product.id, -input.delta);
+      valueDeltaMinor = cost === null ? null : -cost;
       const deductQty = Math.abs(input.delta);
       const result = await tx.product.updateMany({
         where: {
@@ -85,6 +79,7 @@ export async function adjustStock(
         );
       }
     } else {
+      valueDeltaMinor = await depositAtAverage(tx, product.id, input.delta, input.valueMinor);
       await tx.product.update({
         where: { id: input.productId },
         data: {
@@ -102,7 +97,9 @@ export async function adjustStock(
       data: {
         productId: input.productId,
         delta: input.delta,
-        reason: input.reason,
+        createdAt: new Date(),
+        valueDeltaMinor,
+        reason: `ADJUSTMENT: ${input.reason}`,
         actorId: actor.id,
       },
       select: {
@@ -126,6 +123,7 @@ export async function adjustStock(
         metadata: {
           sku: product.sku,
           delta: input.delta,
+          valueDeltaMinor: valueDeltaMinor?.toString() ?? null,
           newStockQty: updatedProduct.stockQty,
           reason: input.reason,
         },

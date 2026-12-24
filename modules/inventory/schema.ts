@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const adjustStockSchema = z.object({
+  valueMinor: z.number().int().nonnegative().optional(),
   productId: z.string().trim().min(1, "Product ID is required"),
   delta: z
     .number()

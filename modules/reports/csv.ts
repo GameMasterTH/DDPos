@@ -1,3 +1,6 @@
+import { AppError } from "@/lib/server/errors";
+import type { Activity } from "./activity";
+
 export const CSV_SCHEMA_VERSION = "1.0";
 
 export interface SalesCsvRow {
@@ -107,4 +110,29 @@ export function buildOutOfShiftRefundCsv(
   }
 
   return `\uFEFF${lines.join("\r\n")}`;
+}
+
+export function buildActivityCsv(data: Activity, from: string, to: string, maxRows: number) {
+  const rows: (string | number | null)[][] = [];
+  const add = (section: string, key: string, metrics: Record<string, string | number | null>) => {
+    for (const [measure, value] of Object.entries(metrics)) {
+      if (rows.length === maxRows) {
+        throw new AppError("VALIDATION_ERROR", `Activity export exceeds the ${maxRows}-row limit.`);
+      }
+      rows.push([from, to, section, key, measure, value]);
+    }
+  };
+  add("activity", "Bangkok", { soldMinor: data.soldMinor, refundMinor: data.refundMinor, netMinor: data.netMinor });
+  add("cost", "sale_and_refund_lines", data.cost);
+  for (const { date, ...values } of data.byDay) add("day", date, values);
+  for (const { shiftId, ...values } of data.drawers) add("cash", shiftId ?? "OUTSIDE_SHIFT", values);
+  add("demand", "pickup_date", { pending: data.demand.pending, unallocated: data.demand.unallocated, allocated: data.demand.allocated, ready: data.demand.ready });
+  add("production", "created", { plannedUnits: data.demand.plannedUnits });
+  const { producedUnits, wasteUnits, lossMinor } = data.demand;
+  add("production", "completed", { producedUnits, wasteUnits, lossMinor });
+  for (const { sku, name, ...values } of data.stock) add("stock_now", sku, { name, ...values });
+  const lines = ["fromBangkok,toBangkok,section,key,measure,value", ...rows.map(row =>
+    row.map((cell, i) => i === 5 && row[4] !== "name" && row[4] !== "cashierName" && /^-\d+(\.\d+)?$/.test(String(cell))
+      ? String(cell) : sanitizeCsvCell(cell)).join(","))];
+  return { csv: "\uFEFF" + lines.join("\r\n"), rowCount: rows.length };
 }

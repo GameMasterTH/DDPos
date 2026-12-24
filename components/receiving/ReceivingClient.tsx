@@ -12,6 +12,7 @@ import {
   postStockReceiptAction,
   setSupplierActiveAction,
 } from "@/modules/suppliers/actions";
+import { MAX_STOCK_RECEIPT_LINE_TOTAL_MINOR, MAX_STOCK_RECEIPT_QTY } from "@/modules/suppliers/schema";
 import type { LowStockProductDTO, StockReceiptDTO, SupplierDTO } from "@/modules/suppliers/service";
 import ReceivingDialog from "./ReceivingDialog";
 import ReceivingTable, { actionCell, ReceivingCell, rowStyle } from "./ReceivingTable";
@@ -21,7 +22,15 @@ interface ReceivingClientProps {
   suppliers: SupplierDTO[];
   receipts: StockReceiptDTO[];
   lowStockProducts: LowStockProductDTO[];
-  products: { id: string; sku: string; name: string; stockQty: number; isBundle?: boolean }[];
+  products: {
+    id: string;
+    sku: string;
+    name: string;
+    stockQty: number;
+    reservedQty: number;
+    availableQty: number;
+    isBundle?: boolean;
+  }[];
 }
 
 interface DraftLine {
@@ -221,7 +230,7 @@ export default function ReceivingClient({ suppliers, receipts, lowStockProducts,
                 {showInactive ? "ซ่อนผู้จำหน่ายที่ปิดใช้งาน" : "แสดงผู้จำหน่ายที่ปิดใช้งาน"}
               </button>
             )}
-            {tab === "low-stock" && <p className="text-xs text-muted">เทียบกับเกณฑ์ใกล้หมดของสินค้าแต่ละรายการ</p>}
+            {tab === "low-stock" && <p className="text-xs text-muted">เทียบจำนวนพร้อมขายหลังหักยอดจองกับเกณฑ์ใกล้หมด</p>}
             {hasFilters && (
               <button type="button" className={secondaryButton + " text-primary"} onClick={clearFilters}>
                 <RotateCcw size={14} aria-hidden /> ล้างตัวกรอง
@@ -251,6 +260,7 @@ export default function ReceivingClient({ suppliers, receipts, lowStockProducts,
                       {receipt.items.map(item => (
                         <li key={item.id} className="tabular-nums">
                           {item.nameSnapshot} <span className="text-xs text-muted">({item.skuSnapshot})</span> × {item.qty}
+                          {item.totalCostMinor !== null && <span className="text-xs text-muted"> รวม {formatThb(item.totalCostMinor)}</span>}
                           {item.unitCostMinor !== null && <span className="text-xs text-muted"> @ {formatThb(item.unitCostMinor)}</span>}
                         </li>
                       ))}
@@ -308,16 +318,19 @@ export default function ReceivingClient({ suppliers, receipts, lowStockProducts,
           </ReceivingTable>
         )}
         {tab === "low-stock" && (
-          <ReceivingTable label="ตารางสินค้าใกล้หมด" columns={["สินค้า", "SKU", "หมวดหมู่", "คงเหลือ", "เกณฑ์ใกล้หมด", "ราคาขาย", "การดำเนินการ"]}
+          <ReceivingTable label="ตารางสินค้าใกล้หมด" columns={["สินค้า", "SKU", "หมวดหมู่", "พร้อมขาย", "เกณฑ์ใกล้หมด", "ราคาขาย", "การดำเนินการ"]}
             count={shownStock.length} total={reorderStock.length} filtered={hasFilters} empty="ไม่มีสินค้าใกล้หมด" Icon={TriangleAlert}>
             {shownStock.map(item => (
               <tr key={item.id} role="row" className={rowStyle}>
                 <ReceivingCell className="max-md:col-span-2 font-semibold">{item.name}</ReceivingCell>
                 <ReceivingCell label="SKU"><span className="font-mono text-xs text-muted">{item.sku}</span></ReceivingCell>
                 <ReceivingCell label="หมวดหมู่">{item.category}</ReceivingCell>
-                <ReceivingCell label="คงเหลือ" className="tabular-nums">
-                  <span className={item.stockQty <= 0 ? "font-semibold text-danger" : "font-semibold text-warning"}>
-                    {item.stockQty.toLocaleString(DEFAULT_LOCALE)} {item.unitName}
+                <ReceivingCell label="พร้อมขาย" className="tabular-nums">
+                  <span className={item.availableQty <= 0 ? "font-semibold text-danger" : "font-semibold text-warning"}>
+                    {item.availableQty.toLocaleString(DEFAULT_LOCALE)} {item.unitName}
+                  </span>
+                  <span className="block text-xs text-muted">
+                    คงเหลือจริง {item.stockQty.toLocaleString(DEFAULT_LOCALE)} · จอง {item.reservedQty.toLocaleString(DEFAULT_LOCALE)}
                   </span>
                 </ReceivingCell>
                 <ReceivingCell label="เกณฑ์ใกล้หมด" className="tabular-nums">{item.lowStockThreshold.toLocaleString(DEFAULT_LOCALE)} {item.unitName}</ReceivingCell>
@@ -427,11 +440,11 @@ function ReceiptDraftForm({ products, suppliers, initialProduct, pending, onClos
     for (const line of lines) {
       const qty = Number(line.qty);
       const cost = line.cost.trim();
-      const unitCostMinor = cost ? parseBahtToMinor(cost) : undefined;
+      const totalCostMinor = cost ? parseBahtToMinor(cost, MAX_STOCK_RECEIPT_LINE_TOTAL_MINOR) : undefined;
       if (!products.some(product => product.id === line.productId)) { onError("กรุณาเลือกสินค้าในทุกรายการ"); return; }
-      if (!Number.isSafeInteger(qty) || qty < 1 || qty > 1_000_000) { onError("จำนวนต้องเป็นเลขจำนวนเต็มระหว่าง 1 ถึง 1,000,000"); return; }
-      if (unitCostMinor === null) { onError("กรุณาระบุต้นทุนเป็นเงินบาท เช่น 45.50"); return; }
-      items.push({ productId: line.productId, qty, ...(unitCostMinor !== undefined ? { unitCostMinor } : {}) });
+      if (!Number.isSafeInteger(qty) || qty < 1 || qty > MAX_STOCK_RECEIPT_QTY) { onError("จำนวนต้องเป็นเลขจำนวนเต็มระหว่าง 1 ถึง 1,000,000"); return; }
+      if (totalCostMinor === null) { onError("กรุณาระบุต้นทุนเป็นเงินบาท เช่น 45.50"); return; }
+      items.push({ productId: line.productId, qty, ...(totalCostMinor !== undefined ? { totalCostMinor } : {}) });
     }
     const payload = { receiptNo, ...(supplierId ? { supplierId } : {}), ...(note ? { note } : {}), items };
     const body = JSON.stringify(payload);
@@ -442,7 +455,7 @@ function ReceiptDraftForm({ products, suppliers, initialProduct, pending, onClos
   return (
     <form onSubmit={submit} className="space-y-4">
       <p className="rounded-[10px] bg-canvas px-3 py-2.5 text-xs text-muted">
-        ฉบับร่างจะเพิ่มสต็อกเมื่อยืนยันรับเข้า ต้นทุนที่บันทึกไม่เปลี่ยนราคาขาย
+        ระบุต้นทุนรวมของสินค้าแต่ละรายการตามเอกสารซื้อ สต็อกจะเพิ่มเมื่อยืนยันรับเข้า
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className={labelStyle}>เลขที่เอกสาร
@@ -483,16 +496,18 @@ function ReceiptDraftForm({ products, suppliers, initialProduct, pending, onClos
                 onChange={event => update(line.key, "productId", event.target.value)}>
                 <option value="">เลือกสินค้า</option>
                 {products.map(product => (
-                  <option key={product.id} value={product.id}>{product.name} · {product.sku} (คงเหลือ {product.stockQty})</option>
+                  <option key={product.id} value={product.id}>
+                    {product.name} · {product.sku} (คงเหลือจริง {product.stockQty} · จอง {product.reservedQty} · พร้อมขาย {product.availableQty})
+                  </option>
                 ))}
               </select>
             </label>
             <label className={labelStyle + " sm:mt-5"}>จำนวน
-              <input aria-label={"จำนวน รายการ " + (index + 1)} type="number" min={1} max={1_000_000} step={1} required value={line.qty}
+              <input aria-label={"จำนวน รายการ " + (index + 1)} type="number" min={1} max={MAX_STOCK_RECEIPT_QTY} step={1} required value={line.qty}
                 className={inputStyle + " tabular-nums"} onChange={event => update(line.key, "qty", event.target.value)} />
             </label>
-            <label className={labelStyle + " sm:mt-5"}>ต้นทุนต่อหน่วย
-              <input aria-label={"ต้นทุนต่อหน่วย รายการ " + (index + 1)} inputMode="decimal" value={line.cost} placeholder="ไม่ระบุ"
+            <label className={labelStyle + " sm:mt-5"}>ต้นทุนรวม (บาท)
+              <input aria-label={"ต้นทุนรวม รายการ " + (index + 1)} inputMode="decimal" value={line.cost} placeholder="ไม่ระบุ"
                 className={inputStyle + " tabular-nums"} onChange={event => update(line.key, "cost", event.target.value)} />
             </label>
           </fieldset>

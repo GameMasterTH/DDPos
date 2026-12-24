@@ -28,7 +28,9 @@ export default async function ReceivingPage() {
         sku: p.sku,
         name: p.name,
         isBundle: p.isBundle,
-        stockQty: p.stockQty,
+        stockQty: p.onHandQty ?? p.stockQty,
+        reservedQty: p.reservedQty ?? 0,
+        availableQty: p.availableQty ?? p.stockQty,
       }))}
     />
   );

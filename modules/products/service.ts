@@ -1,7 +1,9 @@
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
+import { activationId, lockCatalog } from "@/modules/costing/valuation";
 import { assertPermission } from "@/lib/server/authorization";
 import { AppError } from "@/lib/server/errors";
 import type { AuthUser } from "@/lib/server/session";
+import { readReservedQuantities } from "@/modules/inventory/stock-read";
 import {
   createProductSchema,
   listProductsQuerySchema,
@@ -23,11 +25,15 @@ export interface ProductDTO {
   category: string;
   priceMinor: number;
   stockQty: number;
+  onHandQty?: number;
+  reservedQty?: number;
+  availableQty?: number;
   unitName: string;
   variantGroup: string | null;
   lowStockThreshold: number;
   imageUrl?: string | null;
   isBundle?: boolean;
+  stockParts?: Array<{ productId: string; qty: number; available: number }>;
   active: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -64,6 +70,53 @@ const PRODUCT_SELECT = {
   createdAt: true,
   updatedAt: true,
 } as const;
+
+const PRODUCT_STOCK_SELECT = {
+  ...PRODUCT_SELECT,
+  bundleComponents: {
+    select: {
+      qty: true,
+      componentProduct: {
+        select: { id: true, stockQty: true, active: true, isBundle: true },
+      },
+    },
+  },
+} as const;
+
+type ProductWithComponents = Prisma.ProductGetPayload<{ select: typeof PRODUCT_STOCK_SELECT }>;
+
+function physicalStock(product: { id: string; stockQty: number }, holds: Map<string, number>) {
+  const reservedQty = holds.get(product.id) ?? 0;
+  return {
+    onHandQty: product.stockQty,
+    reservedQty,
+    availableQty: product.stockQty - reservedQty,
+  };
+}
+
+function stockDTO({ bundleComponents, ...product }: ProductWithComponents, holds: Map<string, number>) {
+  const dto = toProductDTO(product);
+  if (!product.isBundle) return { ...dto, ...physicalStock(product, holds) };
+  const stockParts = bundleComponents.map(({ qty, componentProduct: part }) => ({
+    productId: part.id,
+    qty,
+    available: part.active && !part.isBundle ? physicalStock(part, holds).availableQty : 0,
+  }));
+  const availableQty = stockParts.length
+    ? Math.min(...stockParts.map(part => part.qty > 0 ? Math.floor(part.available / part.qty) : 0))
+    : 0;
+  return { ...dto, onHandQty: 0, reservedQty: 0, availableQty: Math.max(0, availableQty), stockParts };
+}
+
+async function stockRows(tx: Prisma.TransactionClient, products: ProductWithComponents[]) {
+  const ids = new Set<string>();
+  for (const product of products) {
+    if (!product.isBundle) ids.add(product.id);
+    for (const component of product.bundleComponents) ids.add(component.componentProduct.id);
+  }
+  const holds = await readReservedQuantities(tx, [...ids]);
+  return products.map(product => stockDTO(product, holds));
+}
 
 function toProductDTO({ categoryMaster, ...product }: Prisma.ProductGetPayload<{ select: typeof PRODUCT_SELECT }>): ProductDTO {
   return { ...product, category: categoryMaster.name };
@@ -151,16 +204,19 @@ export async function listProducts(
   const totalPages = Math.max(1, Math.ceil(totalCount / query.pageSize));
 
   const page = Math.min(query.page, totalPages);
-  const items = await prisma.product.findMany({
-    where,
-    select: PRODUCT_SELECT,
-    orderBy: [{ active: "desc" }, { name: "asc" }, { id: "asc" }],
-    skip: (page - 1) * query.pageSize,
-    take: query.pageSize,
-  });
+  const items = await prisma.$transaction(async tx => {
+    const products = await tx.product.findMany({
+      where,
+      select: PRODUCT_STOCK_SELECT,
+      orderBy: [{ active: "desc" }, { name: "asc" }, { id: "asc" }],
+      skip: (page - 1) * query.pageSize,
+      take: query.pageSize,
+    });
+    return stockRows(tx, products);
+  }, { isolationLevel: "RepeatableRead" });
 
   return {
-    items: items.map(toProductDTO),
+    items,
     page,
     pageSize: query.pageSize,
     totalCount,
@@ -174,52 +230,20 @@ export async function listProducts(
   };
 }
 
-function computeBundleAvailability(
-  components: Array<{
-    qty: number;
-    componentProduct: { stockQty: number; active: boolean };
-  }>,
-): number {
-  if (components.length === 0) return 0;
-  let minAvail = Number.MAX_SAFE_INTEGER;
-  for (const comp of components) {
-    if (!comp.componentProduct.active || comp.qty <= 0) {
-      return 0;
-    }
-    const avail = Math.floor(comp.componentProduct.stockQty / comp.qty);
-    if (avail < minAvail) minAvail = avail;
-  }
-  return minAvail === Number.MAX_SAFE_INTEGER ? 0 : Math.max(0, minAvail);
-}
-
 export async function listActiveProductsForPos(
   prisma: PrismaClient,
   actor: AuthUser | null | undefined,
 ): Promise<ProductDTO[]> {
   assertPermission(actor, "products:read");
 
-  const products = await prisma.product.findMany({
-    where: { active: true },
-    select: {
-      ...PRODUCT_SELECT,
-      bundleComponents: {
-        select: {
-          qty: true,
-          componentProduct: {
-            select: { stockQty: true, active: true },
-          },
-        },
-      },
-    },
-    orderBy: [{ name: "asc" }],
-  });
-
-  return products.map(({ bundleComponents, ...product }) => ({
-    ...toProductDTO(product),
-    stockQty: product.isBundle
-      ? computeBundleAvailability(bundleComponents)
-      : product.stockQty,
-  }));
+  return prisma.$transaction(async tx => {
+    const products = await tx.product.findMany({
+      where: { active: true },
+      select: PRODUCT_STOCK_SELECT,
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+    });
+    return (await stockRows(tx, products)).map(product => ({ ...product, stockQty: product.availableQty }));
+  }, { isolationLevel: "RepeatableRead" });
 }
 
 export async function lookupActiveProductBySku(
@@ -231,44 +255,20 @@ export async function lookupActiveProductBySku(
 
   const input = parseOrThrow(lookupProductBySkuSchema.safeParse(rawInput));
 
-  const product = await prisma.product.findFirst({
-    where: {
-      sku: { equals: input.sku, mode: "insensitive" },
-    },
-    select: {
-      ...PRODUCT_SELECT,
-      bundleComponents: {
-        select: {
-          qty: true,
-          componentProduct: {
-            select: { stockQty: true, active: true },
-          },
-        },
-      },
-    },
-  });
+  return prisma.$transaction(async tx => {
+    const product = await tx.product.findFirst({
+      where: { sku: { equals: input.sku, mode: "insensitive" } },
+      select: PRODUCT_STOCK_SELECT,
+    });
+    if (!product) throw new AppError("NOT_FOUND", "No product found with that SKU.");
+    if (!product.active) throw new AppError("CONFLICT", "This product is inactive and cannot be sold.");
 
-  if (!product) {
-    throw new AppError("NOT_FOUND", "No product found with that SKU.");
-  }
-
-  if (!product.active) {
-    throw new AppError("CONFLICT", "This product is inactive and cannot be sold.");
-  }
-
-  const { bundleComponents, ...productWithoutBundleComponents } = product;
-  const effectiveStockQty = product.isBundle
-    ? computeBundleAvailability(bundleComponents)
-    : product.stockQty;
-
-  if (effectiveStockQty <= 0) {
-    throw new AppError("OUT_OF_STOCK", "This product is currently out of stock.");
-  }
-
-  return {
-    ...toProductDTO(productWithoutBundleComponents),
-    stockQty: effectiveStockQty,
-  };
+    const [stock] = await stockRows(tx, [product]);
+    if (stock.availableQty <= 0) {
+      throw new AppError("OUT_OF_STOCK", "This product is currently out of stock.");
+    }
+    return { ...stock, stockQty: stock.availableQty };
+  }, { isolationLevel: "RepeatableRead" });
 }
 
 export async function createProduct(
@@ -283,6 +283,12 @@ export async function createProduct(
   try {
     return await prisma.$transaction(async (tx) => {
       await requireActiveCategory(tx, input.categoryId);
+      await lockCatalog(tx);
+      const active = await tx.valuationActivation.findUnique({ where: { id: activationId } });
+      if (active && input.openingStock && input.openingValueMinor == null) {
+        throw new AppError("VALIDATION_ERROR", "ระบุมูลค่าจริงของสต็อกเริ่มต้น");
+      }
+      const valueDeltaMinor = active ? BigInt(input.openingValueMinor ?? 0) : null;
       const created = await tx.product.create({
         data: {
           sku: input.sku,
@@ -299,11 +305,19 @@ export async function createProduct(
         select: PRODUCT_SELECT,
       });
 
+      if (active) {
+        await tx.productValuation.create({ data: {
+          productId: created.id, activationId, openingQty: 0, openingValueMinor: BigInt(0),
+          totalValueMinor: input.openingStock ? valueDeltaMinor! : BigInt(0),
+        } });
+      }
       if (input.openingStock > 0) {
         await tx.inventoryMovement.create({
           data: {
             productId: created.id,
+            createdAt: new Date(),
             delta: input.openingStock,
+            valueDeltaMinor,
             reason: "OPENING_STOCK",
             actorId: actor.id,
           },

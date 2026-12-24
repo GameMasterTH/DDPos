@@ -126,6 +126,49 @@ describe("PosClient", () => {
     expect(getByRole("heading", { name: "Fudge Brownie" })).toBeTruthy();
   });
 
+  it("shares physical units across direct cart lines, bundles and SKU scans", async () => {
+    const cake = SAMPLE_PRODUCTS[0];
+    const bundle = {
+      ...SAMPLE_PRODUCTS[1], isBundle: true, stockQty: 1,
+      stockParts: [{ productId: cake.id, qty: 2, available: 3 }],
+    };
+    const { getByText, getByRole, getByPlaceholderText } = render(
+      <PosClient initialProducts={[cake, bundle]} onLookupSku={async () => ({ ok: true, data: bundle })} />,
+    );
+    fireEvent.click(getByText(cake.name));
+    fireEvent.click(getByRole("heading", { name: cake.name }));
+    fireEvent.click(getByText(bundle.name));
+    expect(getByRole("alert").textContent).toContain(bundle.name);
+    const search = getByPlaceholderText("ค้นหาสินค้า...");
+    fireEvent.change(search, { target: { value: bundle.sku } });
+    fireEvent.keyDown(search, { key: "Enter" });
+    await waitFor(() => expect((search as HTMLInputElement).value).toBe(""));
+    expect(getByText("ตะกร้าสินค้า (2)")).toBeTruthy();
+  });
+
+  it("reconciles a bundle and its direct component against one refreshed balance", async () => {
+    const cake = SAMPLE_PRODUCTS[0];
+    const bundle = (available: number) => ({
+      ...SAMPLE_PRODUCTS[1], isBundle: true, stockQty: 1,
+      stockParts: [{ productId: cake.id, qty: 2, available }],
+    });
+    const { getByText, getByRole, getByLabelText } = render(
+      <PosClient
+        initialProducts={[cake, bundle(3)]}
+        onCheckout={async () => ({ ok: false, code: "OUT_OF_STOCK", message: "stock changed" })}
+        onRefreshProducts={async () => ({ ok: true, data: [{ ...cake, stockQty: 2 }, bundle(2)] })}
+      />,
+    );
+    fireEvent.click(getByText(bundle(3).name));
+    fireEvent.click(getByText(cake.name));
+    expect(getByRole("button", { name: "เพิ่มจำนวน " + cake.name }).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(getByRole("button", { name: "ชำระเงิน (Checkout)" }));
+    fireEvent.change(getByLabelText("รับเงินสด (บาท ฿)"), { target: { value: "300" } });
+    fireEvent.click(getByRole("button", { name: /ยืนยันการชำระเงิน/ }));
+    await waitFor(() => expect(getByRole("alert").textContent).toContain(cake.name));
+    expect(getByText("ตะกร้าสินค้า (1)")).toBeTruthy();
+    expect(getByText("ยอดสุทธิที่ต้องชำระ").parentElement?.textContent).toContain("฿120.00");
+  });
   it("renders low stock and out-of-stock badges", () => {
     const { getByText } = render(
       <PosClient initialProducts={SAMPLE_PRODUCTS} />,
@@ -133,7 +176,7 @@ describe("PosClient", () => {
 
     expect(getByText("ใกล้หมด 3 ชิ้น")).toBeTruthy();
     expect(getByText("สินค้าหมด")).toBeTruthy();
-    expect(getByText("เหลือ 10 ชิ้น")).toBeTruthy();
+    expect(getByText("พร้อมขาย 10 ชิ้น")).toBeTruthy();
   });
 
   it("supports Enter SKU lookup, enforces stock limit, and ignores error lookups without mutating cart", async () => {

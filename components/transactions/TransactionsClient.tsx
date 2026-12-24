@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Ban, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, ReceiptText, Search, SlidersHorizontal } from "lucide-react";
 import ReceiptModal from "@/components/pos/ReceiptModal";
@@ -9,12 +9,13 @@ import {
   dangerButton, inputStyle, labelStyle, pageStyle, panelStyle, primaryButton,
   rowAction, secondaryButton, titleStyle,
 } from "@/components/ui/styles";
-import { DEFAULT_LOCALE, DEFAULT_TIMEZONE, formatThb } from "@/lib/currency";
+import { DEFAULT_LOCALE, DEFAULT_TIMEZONE, formatThb, parseBahtToMinor } from "@/lib/currency";
 import {
   getSaleReceiptAction,
+  getVoidReturnValueRequirementsAction,
   voidSaleAction,
 } from "@/modules/sales/actions";
-import type { SaleListResult, SaleSummaryDTO } from "@/modules/sales/queries";
+import type { SaleListResult, SaleSummaryDTO, VoidReturnValueRequirement } from "@/modules/sales/queries";
 import type { ReceiptDTO } from "@/modules/sales/service";
 
 const columns = [
@@ -61,6 +62,9 @@ export default function TransactionsClient({
   const [voidTarget, setVoidTarget] = useState<SaleSummaryDTO | null>(null);
   const [voidReason, setVoidReason] = useState("");
   const [refundConfirmed, setRefundConfirmed] = useState(false);
+  const [fullReturnConfirmed, setFullReturnConfirmed] = useState(false);
+  const [returnRequirements, setReturnRequirements] = useState<VoidReturnValueRequirement[] | null>(null);
+  const returnPreviewRequest = useRef<symbol | null>(null);
 
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
@@ -71,6 +75,7 @@ export default function TransactionsClient({
   const [isFiltering, startFilterTransition] = useTransition();
 
   const dismissVoid = () => {
+    returnPreviewRequest.current = null;
     setVoidTarget(null);
     setFeedback(null);
   };
@@ -107,10 +112,41 @@ export default function TransactionsClient({
     });
   };
 
-  const handleConfirmVoid = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!voidTarget) return;
+  const handleOpenVoid = async (sale: SaleSummaryDTO) => {
+    const request = Symbol();
+    returnPreviewRequest.current = request;
     setFeedback(null);
+    setVoidTarget(sale);
+    setFullReturnConfirmed(false);
+    setVoidReason("");
+    setRefundConfirmed(false);
+    setReturnRequirements(null);
+    try {
+      const result = await getVoidReturnValueRequirementsAction(sale.id);
+      if (returnPreviewRequest.current !== request) return;
+      if (result.ok) setReturnRequirements(result.data);
+      else setFeedback({ type: "error", text: result.message });
+    } catch {
+      if (returnPreviewRequest.current === request) {
+        setFeedback({ type: "error", text: "Could not check return costs. Close this dialog and try again." });
+      }
+    }
+  };
+
+  const handleConfirmVoid = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!voidTarget || !returnRequirements) return;
+    setFeedback(null);
+    const form = new FormData(e.currentTarget);
+    const returnValues: { productId: string; valueMinor: number }[] = [];
+    for (const { productId } of returnRequirements) {
+      const valueMinor = parseBahtToMinor(String(form.get(`return-value-${productId}`) ?? ""));
+      if (valueMinor === null) {
+        setFeedback({ type: "error", text: "Enter a valid total return cost in baht for each listed SKU." });
+        return;
+      }
+      returnValues.push({ productId, valueMinor });
+    }
 
     startTransition(async () => {
       try {
@@ -118,10 +154,17 @@ export default function TransactionsClient({
           saleId: voidTarget.id,
           reason: voidReason,
           refundConfirmed,
+          fullReturnConfirmed,
+          returnValues,
         });
 
         if (!res.ok) {
           setFeedback({ type: "error", text: res.message });
+          // Inventory can change between opening the dialog and submitting it.
+          if (res.code === "VALIDATION_ERROR") {
+            const updated = await getVoidReturnValueRequirementsAction(voidTarget.id);
+            if (updated.ok) setReturnRequirements(updated.data);
+          }
           return;
         }
 
@@ -348,12 +391,7 @@ export default function TransactionsClient({
                           <button
                             type="button"
                             disabled={isPending || isFiltering}
-                            onClick={() => {
-                              setFeedback(null);
-                              setVoidTarget(sale);
-                              setVoidReason("");
-                              setRefundConfirmed(false);
-                            }}
+                            onClick={() => handleOpenVoid(sale)}
                             className={`${rowAction} text-danger hover:bg-danger-bg`}>
                             Void
                           </button>
@@ -427,7 +465,7 @@ export default function TransactionsClient({
               <button
                 type="submit"
                 form="void-sale-form"
-                disabled={isPending || !refundConfirmed || voidReason.trim().length < 3}
+                disabled={isPending || !returnRequirements || !refundConfirmed || (!!voidTarget.orderNo && !fullReturnConfirmed) || voidReason.trim().length < 3}
                 className={dangerButton}>
                 {isPending ? "Voiding..." : "Confirm Void"}
               </button>
@@ -455,6 +493,34 @@ export default function TransactionsClient({
                 className={inputStyle}
               />
             </label>
+            {returnRequirements === null && !feedback && <p role="status">Checking return costs…</p>}
+            {Boolean(returnRequirements?.length) && (
+              <fieldset disabled={isPending} className="space-y-3 rounded-xl border border-border-warm px-3 pb-3">
+                <legend className="px-1 text-sm font-semibold">Return cost for out-of-stock SKUs</legend>
+                <p className="text-sm text-muted">
+                  These items have no original sale cost or stock to value the return. Enter the verified total cost
+                  in baht for the full quantity shown per SKU.
+                </p>
+                {returnRequirements?.map(({ productId, sku, name, quantity }) => (
+                  <label key={productId} className={labelStyle}>
+                    {name} ({sku}) · {quantity} returned · Total cost (THB)
+                    <input
+                      className={inputStyle}
+                      name={`return-value-${productId}`}
+                      required
+                      inputMode="decimal"
+                      pattern="[0-9]+([.][0-9]{1,2})?"
+                      maxLength={11}
+                    />
+                  </label>
+                ))}
+              </fieldset>
+            )}
+            {voidTarget.orderNo && <label className="flex gap-3 p-3 text-sm">
+              <input type="checkbox" required checked={fullReturnConfirmed} disabled={isPending}
+                onChange={e => setFullReturnConfirmed(e.target.checked)} />
+              ออร์เดอร์ {voidTarget.orderNo} รับสินค้าคืนครบทุกชิ้นและขายต่อได้
+            </label>}
             <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border-warm bg-canvas/65 p-3 text-sm text-ink">
               <input
                 type="checkbox"

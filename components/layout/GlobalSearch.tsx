@@ -38,6 +38,7 @@ export default function GlobalSearch({ onClose }: { onClose: () => void }) {
   const groups = data ? [
     { title: "เมนู", items: data.menu },
     { title: "สินค้า", items: data.products },
+    { title: "ออร์เดอร์", items: data.orders },
     { title: "ใบเสร็จ", items: data.sales },
   ] : [];
   const firstResult = groups.find(({ items }) => items.length)?.items[0];
@@ -68,7 +69,7 @@ export default function GlobalSearch({ onClose }: { onClose: () => void }) {
             <h3 className="mt-3 border-b border-border-warm pb-1 text-xs font-semibold text-muted">{title}</h3>
             <ul>
               {items.map((item) => (
-                <li key={"id" in item ? item.id : item.href}>
+                <li key={item.href}>
                   <Link href={item.href} onNavigate={onClose} className="flex min-h-11 flex-wrap items-center gap-x-2 rounded-lg px-2 py-1 text-sm font-medium hover:bg-surface-warm/60">
                     <span className="break-all">{item.label}</span>
                     {"detail" in item && typeof item.detail === "string" && <span className="text-xs text-muted">{item.detail}</span>}

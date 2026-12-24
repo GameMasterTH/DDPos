@@ -54,6 +54,7 @@ import ProductThumbnail from "./ProductThumbnail";
 import StatusPill from "./StatusPill";
 
 interface ProductsClientProps {
+  valued?: boolean;
   initialData: ProductListResult;
   initialSearch: string;
   initialActiveFilter: "all" | "active" | "inactive";
@@ -92,36 +93,46 @@ const ICON_ACTION_BASE =
 
 function StockBadge({
   stockQty,
+  reservedQty = 0,
+  availableQty = stockQty,
+  isBundle,
   lowStockThreshold,
   unitName,
 }: {
   stockQty: number;
+  reservedQty?: number;
+  availableQty?: number;
+  isBundle?: boolean;
   lowStockThreshold: number;
   unitName: string;
 }) {
-  const isOut = stockQty <= 0;
-  const isLow = !isOut && stockQty <= lowStockThreshold;
+  const isOut = availableQty <= 0;
+  const isLow = !isOut && availableQty <= lowStockThreshold;
 
   return (
-    <span
-      className={`inline-flex items-center gap-1.5 font-medium tabular-nums ${
+    <span className="grid gap-0.5">
+      <span className={`inline-flex items-center justify-center gap-1.5 font-medium tabular-nums ${
         isOut
           ? "text-[#A32F35]"
           : isLow
             ? "text-[#99500F]"
             : "text-[#30241F]"
       }`}>
-      <span>
-        {stockQty.toLocaleString(DEFAULT_LOCALE)} {unitName}
+        <span>พร้อมขาย {availableQty.toLocaleString(DEFAULT_LOCALE)} {unitName}</span>
+        {isOut && (
+          <span className="rounded-full bg-[#FBE8E8] px-2 py-0.5 text-[11px] font-semibold text-[#A32F35]">
+            ไม่มีพร้อมขาย
+          </span>
+        )}
+        {isLow && (
+          <span className="rounded-full bg-[#FFF1DF] px-2 py-0.5 text-[11px] font-semibold text-[#99500F]">
+            ใกล้หมด
+          </span>
+        )}
       </span>
-      {isOut && (
-        <span className="rounded-full bg-[#FBE8E8] px-2 py-0.5 text-[11px] font-semibold text-[#A32F35]">
-          หมด
-        </span>
-      )}
-      {isLow && (
-        <span className="rounded-full bg-[#FFF1DF] px-2 py-0.5 text-[11px] font-semibold text-[#99500F]">
-          ใกล้หมด
+      {!isBundle && (
+        <span className="text-xs text-[#71665F] tabular-nums">
+          คงเหลือจริง {stockQty.toLocaleString(DEFAULT_LOCALE)} · จอง {reservedQty.toLocaleString(DEFAULT_LOCALE)}
         </span>
       )}
     </span>
@@ -129,6 +140,7 @@ function StockBadge({
 }
 
 export default function ProductsClient({
+  valued = false,
   initialData,
   initialSearch,
   initialActiveFilter,
@@ -184,6 +196,8 @@ export default function ProductsClient({
   const [categoryId, setCategoryId] = useState("");
   const [priceBaht, setPriceBaht] = useState("");
   const [openingStock, setOpeningStock] = useState("0");
+  const [openingValue, setOpeningValue] = useState("");
+  const [addedValue, setAddedValue] = useState("");
   const [unitName, setUnitName] = useState("pcs");
   const [variantGroup, setVariantGroup] = useState("");
   const [lowStockThreshold, setLowStockThreshold] = useState("5");
@@ -313,6 +327,7 @@ export default function ProductsClient({
     setCategoryId("");
     setPriceBaht("");
     setOpeningStock("0");
+    setOpeningValue("");
     setUnitName("pcs");
     setVariantGroup("");
     setLowStockThreshold("5");
@@ -377,6 +392,7 @@ export default function ProductsClient({
     setStockTarget(product);
     setDeltaInput("");
     setReasonInput("");
+    setAddedValue("");
     setMovements([]);
     setLoadingMovements(true);
 
@@ -431,6 +447,7 @@ export default function ProductsClient({
           categoryId,
           priceMinor,
           openingStock: parsedStock,
+          openingValueMinor: valued && parsedStock ? parseBahtToMinor(openingValue) ?? undefined : undefined,
           unitName: normalizedUnitName,
           variantGroup: normalizedVariantGroup,
           lowStockThreshold: parsedThreshold,
@@ -520,6 +537,7 @@ export default function ProductsClient({
 
     startTransition(async () => {
       const res = await adjustStockAction({
+        valueMinor: valued && stockTarget.stockQty === 0 && delta > 0 ? parseBahtToMinor(addedValue) ?? undefined : undefined,
         productId: stockTarget.id,
         delta,
         reason: reasonInput,
@@ -967,7 +985,7 @@ export default function ProductsClient({
                         <th
                           scope="col"
                           className="border-b border-[#E5DFD9] bg-[#F5F1ED] px-4 py-3 text-center text-[13px] font-medium whitespace-nowrap text-[#5F554F]">
-                          จำนวนคงเหลือ
+                          สต็อกสินค้า
                         </th>
                         <th
                           scope="col"
@@ -1034,6 +1052,9 @@ export default function ProductsClient({
                           <td className="border-b border-[#EFEAE5] px-4 py-3.5 text-center whitespace-nowrap">
                             <StockBadge
                               stockQty={product.stockQty}
+                              reservedQty={product.reservedQty}
+                              availableQty={product.availableQty}
+                              isBundle={product.isBundle}
                               lowStockThreshold={product.lowStockThreshold}
                               unitName={product.unitName}
                             />
@@ -1127,6 +1148,9 @@ export default function ProductsClient({
                         </span>
                         <StockBadge
                           stockQty={product.stockQty}
+                          reservedQty={product.reservedQty}
+                          availableQty={product.availableQty}
+                          isBundle={product.isBundle}
                           lowStockThreshold={product.lowStockThreshold}
                           unitName={product.unitName}
                         />
@@ -1926,6 +1950,12 @@ export default function ProductsClient({
                 </div>
               )}
 
+              {valued && formMode === "create" && Number(openingStock) > 0 && (
+                <label>มูลค่ารวมสต็อกเริ่มต้น (บาท)
+                  <input required type="number" step="0.01" min="0" value={openingValue}
+                    onChange={e => setOpeningValue(e.target.value)} className={INPUT_BASE} />
+                </label>
+              )}
               {formMode === "edit" && (
                 <p className="rounded-[10px] bg-[#FAF8F6] px-3 py-2 text-xs text-[#5F554F]">
                   ไม่สามารถแก้ไขจำนวนสต็อกโดยตรงได้ที่นี่ กรุณาใช้ปุ่ม
@@ -1980,7 +2010,7 @@ export default function ProductsClient({
                   ปรับสต็อกและประวัติ
                 </h2>
                 <p className="mt-0.5 text-sm text-[#5F554F]">
-                  {stockTarget.name} ({stockTarget.sku}) · คงเหลือปัจจุบัน:{" "}
+                  {stockTarget.name} ({stockTarget.sku}) · คงเหลือจริง{" "}
                   <strong className="text-[#30241F] tabular-nums">
                     {stockTarget.stockQty} {stockTarget.unitName}
                   </strong>
@@ -2032,6 +2062,13 @@ export default function ProductsClient({
                     className={`${INPUT_BASE} tabular-nums`}
                   />
                 </div>
+                {valued && stockTarget.stockQty > 0 && Number(deltaInput) > 0 && <p>ใช้ต้นทุนเฉลี่ยปัจจุบัน</p>}
+                {valued && stockTarget.stockQty === 0 && Number(deltaInput) > 0 && (
+                  <label>มูลค่ารวมที่ปรับเพิ่ม (บาท)
+                    <input required type="number" step="0.01" min="0" value={addedValue}
+                      onChange={e => setAddedValue(e.target.value)} className={INPUT_BASE} />
+                  </label>
+                )}
                 <div className="sm:col-span-2">
                   <label
                     htmlFor="stock-reason-input"

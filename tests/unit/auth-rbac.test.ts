@@ -57,6 +57,10 @@ describe("RBAC authorization matrix", () => {
     const forbiddenForCashier: Permission[] = [
       "products:manage",
       "inventory:adjust",
+      "ingredients:manage",
+      "recipes:manage",
+      "production:manage",
+      "orders:cancel",
       "users:manage",
       "transactions:void",
       "transactions:view_all",
@@ -78,6 +82,8 @@ describe("RBAC authorization matrix", () => {
     expect(hasPermission(cashier, "pos:sell")).toBe(true);
     expect(hasPermission(cashier, "transactions:view_own")).toBe(true);
     expect(hasPermission(cashier, "products:read")).toBe(true);
+    expect(hasPermission(cashier, "orders:manage")).toBe(true);
+    expect(hasPermission(manager, "orders:manage")).toBe(true);
   });
 
   it("returns role-appropriate default landing routes", () => {

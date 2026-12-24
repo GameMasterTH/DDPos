@@ -1,8 +1,10 @@
 import "dotenv/config";
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { hashPassword } from "@/lib/server/password";
 import type { AuthUser } from "@/lib/server/session";
 import { getBangkokDateString } from "@/lib/time";
+import { createOrder, confirmOrder } from "@/modules/orders/service";
 import { createProduct, updateProduct } from "@/modules/products/service";
 import {
   getDashboardSummary,
@@ -40,6 +42,7 @@ describe("Transactions, Void Workflow & Dashboard integration", () => {
     const { prisma } = dbHandle;
     await prisma.$executeRawUnsafe(`
       TRUNCATE TABLE
+        "Ingredient",
         "AuditLog",
         "Payment",
         "SaleDiscount",
@@ -135,6 +138,7 @@ describe("Transactions, Void Workflow & Dashboard integration", () => {
         })),
         { sku: "REORDER", name: "Reorder", categoryId: cakeCategoryId, priceMinor: 5000, stockQty: 20, lowStockThreshold: 40 },
         { sku: "EMPTY", name: "Empty", categoryId: cakeCategoryId, priceMinor: 5000, stockQty: 0, lowStockThreshold: 0 },
+        { sku: "VIRTUAL", name: "Bundle", categoryId: cakeCategoryId, priceMinor: 5000, stockQty: 0, isBundle: true },
         { sku: "INACTIVE", name: "Inactive", categoryId: cakeCategoryId, priceMinor: 5000, stockQty: 0, active: false },
       ],
     });
@@ -211,6 +215,85 @@ describe("Transactions, Void Workflow & Dashboard integration", () => {
     expect(reprint.items[0]?.nameSnapshot).toBe("Pandan Chiffon");
     expect(reprint.items[0]?.unitPriceMinor).toBe(16500);
     expect(reprint.totalMinor).toBe(16500);
+  });
+
+  it("keeps Bangkok sale and refund dates and open bakery demand separate on the dashboard", async () => {
+    const { prisma } = dbHandle;
+    const product = await createProduct(prisma, managerActor, {
+      sku: "BAKERY-DASH",
+      name: "Chiffon",
+      categoryId: cakeCategoryId,
+      priceMinor: 5000,
+      openingStock: 2,
+    });
+    const sale = await checkoutSale(prisma, cashier1Actor, {
+      requestId: randomUUID(),
+      items: [{ productId: product.id, qty: 1, expectedPriceMinor: 5000 }],
+      cashReceivedMinor: 5000,
+    });
+    await voidSale(prisma, managerActor, {
+      saleId: sale.saleId,
+      reason: "Whole item returned",
+      refundConfirmed: true,
+    });
+    const refundAt = new Date("2026-10-02T17:00:00.000Z");
+    const soldAt = new Date(refundAt.getTime() - 1);
+    await prisma.sale.update({
+      where: { id: sale.saleId },
+      data: { createdAt: soldAt, refundConfirmedAt: refundAt, voidedAt: refundAt },
+    });
+
+    const pickupAt = new Date(Date.now() + 86_400_000).toISOString();
+    const draft = (qty: number) => createOrder(prisma, managerActor, {
+      requestId: randomUUID(), pickupAt, items: [{ productId: product.id, qty }],
+    });
+    await draft(1);
+    const confirmed = await draft(3);
+    await confirmOrder(prisma, managerActor, {
+      requestId: randomUUID(), orderId: confirmed.orderId, revision: confirmed.revision,
+    });
+    const recipe = await prisma.recipe.create({
+      data: {
+        productId: product.id, version: 1, expectedYield: 10, createdById: managerActor.id,
+      },
+    });
+    await prisma.productionBatch.create({
+      data: { recipeId: recipe.id, plannedYield: 10, recipeSnapshot: {} },
+    });
+
+    const soldDay = await getDashboardSummary(prisma, managerActor, soldAt);
+    expect(soldDay).toMatchObject({
+      dateStr: "2026-10-02",
+      todaySalesMinor: 5000,
+      todaySalesCount: 1,
+      todayRefundsMinor: 0,
+      todayNetMinor: 5000,
+      operations: { orders: null, production: null },
+    });
+    expect(soldDay.hourlySalesToday.at(-1)).toMatchObject({
+      label: "23:00", totalMinor: 5000, ordersCount: 1,
+    });
+
+    const refundDay = await getDashboardSummary(prisma, managerActor, refundAt, {
+      orders: true,
+      production: true,
+    });
+    expect(refundDay).toMatchObject({
+      dateStr: "2026-10-03",
+      todaySalesMinor: 0,
+      todaySalesCount: 0,
+      todayRefundsMinor: 5000,
+      todayRefundsCount: 1,
+      todayNetMinor: -5000,
+      operations: {
+        orders: { drafts: 1, confirmed: 1, ready: 0, unallocated: 1 },
+        production: { plannedBatches: 1, plannedUnits: 10, activeBatches: 0, activePlannedUnits: 0 },
+      },
+    });
+    expect(refundDay.dailySales7d.slice(-2)).toMatchObject([
+      { key: "2026-10-02", totalMinor: 5000, ordersCount: 1 },
+      { key: "2026-10-03", totalMinor: 0, ordersCount: 0 },
+    ]);
   });
 
   it("voids a sale once with stock reversal, rejects double-void, and reconciles Dashboard with Transactions", async () => {

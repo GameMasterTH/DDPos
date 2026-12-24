@@ -22,4 +22,11 @@ describe("THB satang currency helpers", () => {
     expect(minorToBahtInput(16550)).toBe("165.50");
     expect(() => formatThb(12.5)).toThrow(/integer/i);
   });
+
+  it("can parse a receipt total above the default limit without extending other price inputs", () => {
+    const maxReceiptTotal = 2_000_000_000_000_000;
+    expect(parseBahtToMinor("20,000,000,000,000.00")).toBeNull();
+    expect(parseBahtToMinor("20,000,000,000,000.00", maxReceiptTotal)).toBe(maxReceiptTotal);
+    expect(parseBahtToMinor("20,000,000,000,000.01", maxReceiptTotal)).toBeNull();
+  });
 });

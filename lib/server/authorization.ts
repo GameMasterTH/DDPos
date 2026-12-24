@@ -14,6 +14,11 @@ export type Permission =
   | "products:manage"
   | "inventory:adjust"
   | "receiving:manage"
+  | "ingredients:manage"
+  | "recipes:manage"
+  | "production:manage"
+  | "orders:manage"
+  | "orders:cancel"
   | "dashboard:view"
   | "reports:view"
   | "reports:export"
@@ -34,6 +39,11 @@ const ROLE_PERMISSIONS: Record<UserRole, ReadonlySet<Permission>> = {
     "products:manage",
     "inventory:adjust",
     "receiving:manage",
+    "ingredients:manage",
+    "recipes:manage",
+    "production:manage",
+    "orders:manage",
+    "orders:cancel",
     "dashboard:view",
     "reports:view",
     "reports:export",
@@ -46,6 +56,7 @@ const ROLE_PERMISSIONS: Record<UserRole, ReadonlySet<Permission>> = {
     "shifts:manage_own",
     "transactions:view_own",
     "products:read",
+    "orders:manage",
   ]),
 };
 
@@ -53,7 +64,7 @@ export function hasPermission(
   actor: AuthUser | null | undefined,
   permission: Permission,
 ): boolean {
-  if (!actor) {
+  if (!actor || actor.id === "line-simulation-system") {
     return false;
   }
   return ROLE_PERMISSIONS[actor.role]?.has(permission) ?? false;

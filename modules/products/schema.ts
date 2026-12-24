@@ -73,6 +73,7 @@ export const createProductSchema = z.object({
     .int("Price must be an integer in satang")
     .min(0, "Price cannot be negative")
     .max(MAX_SAFE_MINOR_INT32, "Price exceeds supported limit"),
+  openingValueMinor: z.number().int().nonnegative().optional(),
   openingStock: z
     .number()
     .int("Opening stock must be a whole number")

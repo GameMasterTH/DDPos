@@ -26,6 +26,7 @@ describe("PostgreSQL schema, constraints, and persistence", () => {
   beforeEach(async () => {
     await dbHandle.prisma.$executeRawUnsafe(`
       TRUNCATE TABLE
+        "Ingredient",
         "AuditLog",
         "Payment",
         "SaleDiscount",

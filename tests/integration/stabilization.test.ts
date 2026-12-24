@@ -57,6 +57,7 @@ describe("DDPos Stabilization & Correctness regressions (P0/P1)", () => {
     const { prisma } = dbHandle;
     await prisma.$executeRawUnsafe(`
       TRUNCATE TABLE
+        "Ingredient",
         "SaleDiscount",
         "BundleComponent",
         "Promotion",

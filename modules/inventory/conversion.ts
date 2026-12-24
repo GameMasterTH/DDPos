@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import type { PrismaClient } from "@/generated/prisma/client";
+import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { assertPermission } from "@/lib/server/authorization";
 import { AppError } from "@/lib/server/errors";
 import type { AuthUser } from "@/lib/server/session";
+import { depositValue, withdrawValue } from "@/modules/costing/valuation";
+import { availableStock, lockPhysicalProducts } from "./locks";
 
 const MAX_TX_RETRIES = 3;
 const MAX_INT32 = 2_147_483_647;
@@ -228,6 +230,16 @@ const CONVERSION_SELECT = {
   actor: { select: { username: true } },
 } as const;
 
+const TRANSACTION_CONVERSION_SELECT = { ...CONVERSION_SELECT, actor: false } as const;
+
+async function conversionWithActor(
+  tx: Prisma.TransactionClient,
+  row: Prisma.StockConversionGetPayload<{ select: typeof TRANSACTION_CONVERSION_SELECT }>,
+) {
+  const actor = await tx.user.findUniqueOrThrow({ where: { id: row.actorId }, select: { username: true } });
+  return mapConversionToDTO({ ...row, actor });
+}
+
 function mapConversionToDTO(row: {
   id: string;
   requestId: string;
@@ -443,9 +455,10 @@ export async function executeStockConversion(
   for (let attempt = 1; attempt <= MAX_TX_RETRIES; attempt++) {
     try {
       return await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${"conversion:" + input.requestId}, 0))`;
         const existing = await tx.stockConversion.findUnique({
           where: { requestId: input.requestId },
-          select: CONVERSION_SELECT,
+          select: TRANSACTION_CONVERSION_SELECT,
         });
 
         if (existing) {
@@ -455,9 +468,10 @@ export async function executeStockConversion(
               "This request ID was already used for a different stock conversion.",
             );
           }
-          return mapConversionToDTO(existing);
+          return conversionWithActor(tx, existing);
         }
 
+        await tx.$queryRaw`SELECT id FROM "ConversionRule" WHERE id = ${input.ruleId} FOR SHARE`;
         const rule = await tx.conversionRule.findUnique({
           where: { id: input.ruleId },
           select: RULE_SELECT,
@@ -471,11 +485,9 @@ export async function executeStockConversion(
           throw new AppError("CONFLICT", "This conversion rule is inactive.");
         }
 
-        if (rule.sourceProduct.isBundle || rule.targetProduct.isBundle) {
-          throw new AppError(
-            "CONFLICT",
-            "Cannot execute stock conversions on virtual bundle SKUs.",
-          );
+        const products = await lockPhysicalProducts(tx, [rule.sourceProductId, rule.targetProductId]);
+        if (((await availableStock(tx, products)).get(rule.sourceProductId) ?? 0) < input.sourceQty) {
+          throw new AppError("OUT_OF_STOCK", "Insufficient available stock for conversion.");
         }
 
         const targetQty = input.sourceQty * rule.outputQtyPerSource;
@@ -490,50 +502,37 @@ export async function executeStockConversion(
           );
         }
 
-        // Deterministic lock order prevents deadlocks with concurrent checkoutSale / conversions.
-        const orderedIds = [rule.sourceProductId, rule.targetProductId].sort(
-          (a, b) => a.localeCompare(b),
-        );
-
-        for (const productId of orderedIds) {
-          if (productId === rule.sourceProductId) {
-            const guarded = await tx.product.updateMany({
-              where: {
-                id: rule.sourceProductId,
-                stockQty: { gte: input.sourceQty },
-              },
-              data: {
-                stockQty: { decrement: input.sourceQty },
-              },
-            });
-
-            if (guarded.count !== 1) {
-              throw new AppError(
-                "OUT_OF_STOCK",
-                "Insufficient source stock for conversion.",
-              );
-            }
-          } else {
-            await tx.product.update({
-              where: { id: rule.targetProductId },
-              data: {
-                stockQty: { increment: targetQty },
-              },
-            });
-          }
+        const transferred = await withdrawValue(tx, rule.sourceProductId, input.sourceQty);
+        const received = await depositValue(tx, rule.targetProductId, transferred);
+        if (received !== transferred) throw new AppError("CONFLICT", "ต้นทุนสินค้าทั้งสองฝั่งไม่พร้อมใช้งาน");
+        const guarded = await tx.product.updateMany({
+          where: { id: rule.sourceProductId, stockQty: { gte: input.sourceQty } },
+          data: { stockQty: { decrement: input.sourceQty } },
+        });
+        if (guarded.count !== 1) {
+          throw new AppError("OUT_OF_STOCK", "Insufficient source stock for conversion.");
         }
+        await tx.product.update({
+          where: { id: rule.targetProductId },
+          data: { stockQty: { increment: targetQty } },
+        });
 
+        const postedAt = new Date();
         await tx.inventoryMovement.createMany({
           data: [
             {
               productId: rule.sourceProductId,
               delta: -input.sourceQty,
+              createdAt: postedAt,
+              valueDeltaMinor: transferred === null ? null : -transferred,
               reason: `CONVERSION_OUT: ${input.reason}`,
               actorId: actor.id,
             },
             {
               productId: rule.targetProductId,
               delta: targetQty,
+              createdAt: postedAt,
+              valueDeltaMinor: received,
               reason: `CONVERSION_IN: ${input.reason}`,
               actorId: actor.id,
             },
@@ -565,7 +564,7 @@ export async function executeStockConversion(
             reason: input.reason,
             actorId: actor.id,
           },
-          select: CONVERSION_SELECT,
+          select: TRANSACTION_CONVERSION_SELECT,
         });
 
         await tx.auditLog.create({
@@ -587,7 +586,7 @@ export async function executeStockConversion(
           },
         });
 
-        return mapConversionToDTO(created);
+        return conversionWithActor(tx, created);
       });
     } catch (err) {
       if (err instanceof AppError) {

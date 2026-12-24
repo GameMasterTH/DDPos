@@ -2,6 +2,7 @@ import type { PrismaClient } from "@/generated/prisma/client";
 import { assertPermission } from "@/lib/server/authorization";
 import { AppError } from "@/lib/server/errors";
 import type { AuthUser } from "@/lib/server/session";
+import { lockProducts } from "@/modules/inventory/locks";
 import type { PromotionRuleInput } from "./engine";
 import {
   createPromotionSchema,
@@ -355,13 +356,7 @@ export async function setBundleComponents(
   const componentIds = Array.from(merged.keys());
 
   const updated = await prisma.$transaction(async (tx) => {
-    const sortedIds = Array.from(
-      new Set([input.bundleProductId, ...componentIds]),
-    ).sort((a, b) => a.localeCompare(b));
-
-    const lockedRows = await tx.$queryRaw<
-      Array<{ id: string; name: string; isBundle: boolean; stockQty: number }>
-    >`SELECT "id", "name", "isBundle", "stockQty" FROM "Product" WHERE "id" = ANY(${sortedIds}) ORDER BY "id" ASC FOR UPDATE`;
+    const lockedRows = await lockProducts(tx, [input.bundleProductId, ...componentIds]);
 
     const bundleProduct = lockedRows.find((p) => p.id === input.bundleProductId);
     if (!bundleProduct) {
@@ -406,9 +401,27 @@ export async function setBundleComponents(
       );
     }
 
+    // A void restores physical debits even if a bundle's components later change.
+    if (!bundleProduct.isBundle) {
+      const outstandingSale = await tx.inventoryMovement.findFirst({
+        where: {
+          productId: bundleProduct.id,
+          delta: { lt: 0 },
+          sale: { status: "COMPLETED" },
+        },
+        select: { id: true },
+      });
+      if (outstandingSale) {
+        throw new AppError(
+          "CONFLICT",
+          "A completed sale can still return stock to this SKU. Use a separate bundle SKU.",
+        );
+      }
+    }
+
     await tx.product.update({
       where: { id: input.bundleProductId },
-      data: { isBundle: true },
+      data: { isBundle: true, orderRevision: { increment: 1 } },
     });
 
     await tx.bundleComponent.deleteMany({

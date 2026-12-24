@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { createCliDb } from "./cli-db";
 import { hashPassword } from "../lib/server/password";
+import { activationId, lockCatalog } from "../modules/costing/valuation";
 
 /**
  * Optional DEVELOPMENT-ONLY demo seed.
@@ -15,6 +16,10 @@ async function main() {
 
   try {
     await handle.prisma.$transaction(async (tx) => {
+      await lockCatalog(tx);
+      if (await tx.valuationActivation.findUnique({ where: { id: activationId } })) {
+        throw new Error("Demo seed is disabled after valuation activation.");
+      }
       await tx.storeSettings.upsert({
         where: { id: "default" },
         update: {},

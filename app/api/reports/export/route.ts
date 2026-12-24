@@ -3,6 +3,7 @@ import { getSession } from "@/lib/server/auth";
 import { db } from "@/lib/server/db";
 import { AppError } from "@/lib/server/errors";
 import {
+  exportActivityCsv,
   exportOutOfShiftRefundCsv,
   exportSalesCsv,
 } from "@/modules/reports/service";
@@ -24,7 +25,9 @@ export async function GET(request: NextRequest) {
 
   try {
     const result =
-      exportType === "out-of-shift-refunds"
+      exportType === "activity"
+        ? await exportActivityCsv(db, session.user, { fromDate, toDate })
+        : exportType === "out-of-shift-refunds"
         ? await exportOutOfShiftRefundCsv(db, session.user, {
             fromDate,
             toDate,

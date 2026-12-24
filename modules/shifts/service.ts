@@ -145,31 +145,30 @@ export async function computeShiftDrawerTotals(
   expectedCashMinor: number;
   movements: CashMovementDTO[];
 }> {
-  const [salesAgg, refundsAgg, rawMovements] = await Promise.all([
-    txOrPrisma.sale.aggregate({
-      where: { shiftId },
-      _sum: { totalMinor: true },
-      _count: { id: true },
-    }),
-    txOrPrisma.sale.aggregate({
-      where: {
-        voidedInShiftId: shiftId,
-        status: "VOIDED",
-        refundConfirmedAt: { not: null },
+  // A transaction owns one PostgreSQL connection. Read each result before issuing the next query.
+  const salesAgg = await txOrPrisma.sale.aggregate({
+    where: { shiftId },
+    _sum: { totalMinor: true },
+    _count: { id: true },
+  });
+  const refundsAgg = await txOrPrisma.sale.aggregate({
+    where: {
+      voidedInShiftId: shiftId,
+      status: "VOIDED",
+      refundConfirmedAt: { not: null },
+    },
+    _sum: { totalMinor: true },
+    _count: { id: true },
+  });
+  const rawMovements = await txOrPrisma.cashMovement.findMany({
+    where: { shiftId },
+    orderBy: { createdAt: "asc" },
+    include: {
+      actor: {
+        select: { username: true },
       },
-      _sum: { totalMinor: true },
-      _count: { id: true },
-    }),
-    txOrPrisma.cashMovement.findMany({
-      where: { shiftId },
-      orderBy: { createdAt: "asc" },
-      include: {
-        actor: {
-          select: { username: true },
-        },
-      },
-    }),
-  ]);
+    },
+  });
 
   let cashInMinor = 0;
   let cashOutMinor = 0;

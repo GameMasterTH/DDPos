@@ -43,6 +43,15 @@ enum PromotionType {
 }
 
 model User {
+  orderOperations OrderOperation[]
+  createdOrders Order[]
+  valuationActivations ValuationActivation[]
+  productionOperations ProductionOperation[]
+  ingredientReceipts IngredientReceipt[] @relation("IngredientCreator")
+  postedIngredients IngredientReceipt[] @relation("IngredientPoster")
+  cancelledIngredients IngredientReceipt[] @relation("IngredientCanceller")
+  ingredientMovements IngredientMovement[]
+  recipes Recipe[]
   id           String   @id @default(cuid())
   username     String   @unique
   passwordHash String
@@ -93,6 +102,11 @@ model Category {
 }
 
 model Product {
+  orderRevision Int @default(0)
+  orderItems OrderItem[]
+  reservations StockReservation[]
+  valuation ProductValuation?
+  recipes Recipe[]
   id         String   @id @default(cuid())
   sku        String   @unique
   name       String
@@ -126,6 +140,9 @@ model Product {
 }
 
 model InventoryMovement {
+  valueDeltaMinor BigInt?
+  batchId String? @unique
+  batch ProductionBatch? @relation(fields: [batchId], references: [id], onDelete: Restrict)
   id        String   @id @default(cuid())
   productId String
   product   Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
@@ -142,6 +159,7 @@ model InventoryMovement {
 }
 
 model Sale {
+  order Order?
   id                  String     @id @default(cuid())
   invoiceNo           String     @unique
   requestId           String     @unique
@@ -220,6 +238,8 @@ model CashMovement {
 }
 
 model SaleItem {
+  cogsMinor BigInt?
+  componentCosts Json?
   id             String  @id @default(cuid())
   saleId         String
   sale           Sale    @relation(fields: [saleId], references: [id], onDelete: Restrict)
@@ -289,6 +309,7 @@ model NotificationRead {
 }
 
 model Supplier {
+  ingredientReceipts IngredientReceipt[]
   id          String   @id @default(cuid())
   name        String   @unique
   contactName String   @default("")
@@ -335,6 +356,7 @@ model StockReceiptItem {
   nameSnapshot   String
   qty            Int
   unitCostMinor  Int?
+  totalCostMinor BigInt?
 
   @@index([stockReceiptId])
   @@index([productId])
@@ -429,4 +451,345 @@ model BundleComponent {
 
   @@unique([bundleProductId, componentProductId])
   @@index([componentProductId])
+}
+
+enum IngredientUnit {
+  G
+  ML
+  PCS
+}
+
+model Ingredient {
+  batchItems ProductionBatchItem[]
+  id                String @id @default(cuid())
+  code              String @unique
+  name              String
+  baseUnit          IngredientUnit
+  quantity          Decimal @default(0) @db.Decimal(18, 3)
+  totalValueMinor   BigInt @default(0)
+  active            Boolean @default(true)
+  lowStockThreshold Decimal @default(0) @db.Decimal(18, 3)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  receiptItems      IngredientReceiptItem[]
+  lots              IngredientLot[]
+  movements         IngredientMovement[]
+  recipeItems       RecipeItem[]
+}
+
+model IngredientReceipt {
+  id               String @id @default(cuid())
+  supplierId       String?
+  supplier         Supplier? @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  status           StockReceiptStatus @default(DRAFT)
+  opening          Boolean @default(false)
+  draftRequestId   String @unique
+  draftFingerprint String
+  requestId        String? @unique
+  fingerprint      String?
+  postedAt         DateTime?
+  createdById      String
+  createdBy        User @relation("IngredientCreator", fields: [createdById], references: [id])
+  postedById       String?
+  postedBy         User? @relation("IngredientPoster", fields: [postedById], references: [id], onDelete: Restrict)
+  cancelledById    String?
+  cancelledBy      User? @relation("IngredientCanceller", fields: [cancelledById], references: [id], onDelete: Restrict)
+  cancelledAt      DateTime?
+  createdAt        DateTime @default(now())
+  items            IngredientReceiptItem[]
+
+  @@index([supplierId, createdAt])
+  @@index([status, createdAt])
+}
+
+model IngredientReceiptItem {
+  id             String @id @default(cuid())
+  receiptId      String
+  receipt        IngredientReceipt @relation(fields: [receiptId], references: [id])
+  ingredientId   String
+  ingredient     Ingredient @relation(fields: [ingredientId], references: [id])
+  quantity       Decimal @db.Decimal(18, 3)
+  totalCostMinor Int
+  supplierLot    String?
+  expiresAt      DateTime? @db.Date
+  lot            IngredientLot?
+
+  @@unique([id, ingredientId])
+  @@index([receiptId])
+  @@index([ingredientId])
+}
+
+model IngredientLot {
+  id             String @id @default(cuid())
+  receiptItemId  String @unique
+  receiptItem    IngredientReceiptItem @relation(fields: [receiptItemId, ingredientId], references: [id, ingredientId])
+  ingredientId   String
+  ingredient     Ingredient @relation(fields: [ingredientId], references: [id])
+  quantity       Decimal @db.Decimal(18, 3)
+  totalValueMinor Int
+  createdAt      DateTime @default(now())
+  movements      IngredientMovement[]
+
+  @@unique([id, ingredientId])
+  @@unique([receiptItemId, ingredientId])
+  @@index([ingredientId, createdAt])
+}
+
+model IngredientMovement {
+  originalMovementId String?
+  originalMovement IngredientMovement? @relation("IssueReturn", fields: [originalMovementId], references: [id], onDelete: Restrict)
+  returns IngredientMovement[] @relation("IssueReturn")
+  correctionReason String?
+  @@index([originalMovementId])
+  batchItemId String?
+  batchItem ProductionBatchItem? @relation(fields: [batchItemId, ingredientId], references: [id, ingredientId], onDelete: Restrict)
+  @@index([batchItemId])
+  id              String @id @default(cuid())
+  ingredientId    String
+  ingredient      Ingredient @relation(fields: [ingredientId], references: [id])
+  lotId           String
+  lot             IngredientLot @relation(fields: [lotId, ingredientId], references: [id, ingredientId])
+  quantityDelta   Decimal @db.Decimal(18, 3)
+  valueDeltaMinor Int
+  reason          String
+  actorId         String
+  actor           User @relation(fields: [actorId], references: [id])
+  createdAt       DateTime @default(now())
+
+  @@index([ingredientId, createdAt])
+  @@index([lotId, createdAt])
+}
+
+model Recipe {
+  batches ProductionBatch[]
+  id            String @id @default(cuid())
+  productId     String
+  product       Product @relation(fields: [productId], references: [id])
+  version       Int
+  expectedYield Int
+  active        Boolean @default(true)
+  createdById   String
+  createdBy     User @relation(fields: [createdById], references: [id])
+  createdAt     DateTime @default(now())
+  items         RecipeItem[]
+
+  @@unique([productId, version])
+}
+
+model RecipeItem {
+  id           String @id @default(cuid())
+  recipeId     String
+  recipe       Recipe @relation(fields: [recipeId], references: [id])
+  ingredientId String
+  ingredient   Ingredient @relation(fields: [ingredientId], references: [id])
+  quantity     Decimal @db.Decimal(18, 3)
+
+  @@unique([recipeId, ingredientId])
+  @@index([ingredientId])
+}
+
+enum ProductionStatus {
+  PLANNED
+  IN_PROGRESS
+  COMPLETED
+}
+
+model ProductionBatch {
+  id             String @id @default(cuid())
+  recipeId       String
+  recipe         Recipe @relation(fields: [recipeId], references: [id])
+  recipeSnapshot Json
+  status         ProductionStatus @default(PLANNED)
+  plannedYield   Int
+  actualYield    Int?
+  waste          Int?
+  totalCostMinor BigInt?
+  createdAt      DateTime @default(now())
+  startedAt      DateTime?
+  completedAt    DateTime?
+  items          ProductionBatchItem[]
+  operations     ProductionOperation[]
+  output         InventoryMovement?
+
+  @@index([status, createdAt])
+  @@index([recipeId])
+}
+
+model ProductionBatchItem {
+  id               String @id @default(cuid())
+  batchId          String
+  batch            ProductionBatch @relation(fields: [batchId], references: [id])
+  ingredientId     String
+  ingredient       Ingredient @relation(fields: [ingredientId], references: [id])
+  plannedQuantity  Decimal @db.Decimal(18, 3)
+  consumedQuantity Decimal @default(0) @db.Decimal(18, 3)
+  costMinor        BigInt @default(0)
+  movements        IngredientMovement[]
+
+  @@unique([id, ingredientId])
+  @@unique([batchId, ingredientId])
+  @@index([ingredientId])
+}
+
+model ProductionOperation {
+  requestId   String @id
+  fingerprint String
+  actorId     String
+  actor       User @relation(fields: [actorId], references: [id])
+  batchId     String
+  batch       ProductionBatch @relation(fields: [batchId], references: [id])
+  action      String
+  resultStatus ProductionStatus
+  createdAt   DateTime @default(now())
+
+  @@index([batchId, createdAt])
+}
+
+model ValuationActivation {
+  id           String @id
+  requestId    String @unique
+  fingerprint  String
+  actorId      String
+  actor        User @relation(fields: [actorId], references: [id])
+  effectiveAt  DateTime @db.Timestamptz(3)
+  businessDate DateTime @db.Date
+  basis        String
+  method       String
+  balances     ProductValuation[]
+}
+
+model ProductValuation {
+  productId         String @id
+  product           Product @relation(fields: [productId], references: [id])
+  activationId      String
+  activation        ValuationActivation @relation(fields: [activationId], references: [id])
+  openingQty        Int
+  openingValueMinor BigInt
+  totalValueMinor   BigInt
+  updatedAt         DateTime @updatedAt
+
+  @@index([activationId])
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  READY
+  COMPLETED
+  CANCELLED
+}
+
+enum ReservationStatus {
+  ACTIVE
+  RELEASED
+  CONSUMED
+}
+
+model Order {
+  lineEvent LineEvent?
+  lineRoute LineRoute?
+  lineNotice LineNotice?
+  channel String @default("STORE")
+  id String @id @default(cuid())
+  orderNo String @unique
+  pickupAt DateTime @db.Timestamptz(3)
+  createdById String
+  createdBy User @relation(fields: [createdById], references: [id])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  revision Int @default(1)
+  status OrderStatus @default(PENDING)
+  quote Json?
+  quoteExpiresAt DateTime? @db.Timestamptz(3)
+  lateApprovedAt DateTime? @db.Timestamptz(3)
+  saleId String? @unique
+  sale Sale? @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  items OrderItem[]
+  reservations StockReservation[]
+  operations OrderOperation[]
+  @@index([status, pickupAt])
+}
+
+model OrderItem {
+  allocationLines ReservationLine[]
+  id String @id @default(cuid())
+  orderId String
+  order Order @relation(fields: [orderId], references: [id])
+  productId String
+  product Product @relation(fields: [productId], references: [id])
+  qty Int
+  skuSnapshot String
+  nameSnapshot String
+  @@unique([orderId, productId])
+  @@index([productId])
+}
+
+model StockReservation {
+  lines ReservationLine[]
+  id String @id @default(cuid())
+  orderId String
+  order Order @relation(fields: [orderId], references: [id])
+  revision Int
+  productId String
+  product Product @relation(fields: [productId], references: [id])
+  qty Int
+  status ReservationStatus @default(ACTIVE)
+  createdAt DateTime @default(now())
+  endedAt DateTime?
+  @@unique([orderId, revision, productId])
+  @@index([productId, status])
+  @@index([orderId, status])
+}
+
+model OrderOperation {
+  acceptedQuote Json?
+  requestId String @id
+  action String
+  fingerprint String
+  actorId String
+  actor User @relation(fields: [actorId], references: [id])
+  orderId String
+  order Order @relation(fields: [orderId], references: [id])
+  result Json
+  createdAt DateTime @default(now())
+  @@index([orderId])
+}
+
+model ReservationLine {
+  reservationId String
+  reservation StockReservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  orderItemId String
+  orderItem OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  qty Int
+
+  @@id([reservationId, orderItemId])
+  @@index([orderItemId])
+}
+
+model LineEvent {
+  eventId String @id
+  receivedAt DateTime @default(now()) @db.Timestamptz(3)
+  payload String?
+  status String @default("PENDING")
+  orderId String? @unique
+  order Order? @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  @@index([status, receivedAt])
+}
+
+model LineRoute {
+  orderId String @id
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  encryptedId String
+}
+
+model LineNotice {
+  orderId String @id
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  retryKey String @unique @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  firstAttemptAt DateTime? @db.Timestamptz(3)
+  nextAttemptAt DateTime @default(now()) @db.Timestamptz(3)
+  attempts Int @default(0)
+  status String @default("PENDING")
+  @@index([status, nextAttemptAt])
 }

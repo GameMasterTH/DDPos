@@ -46,10 +46,13 @@ export type PosProduct = {
   category: string;
   priceMinor: number;
   stockQty: number;
+  onHandQty?: number;
+  reservedQty?: number;
   unitName?: string;
   lowStockThreshold?: number;
   imageUrl?: string | null;
   isBundle?: boolean;
+  stockParts?: Array<{ productId: string; qty: number; available: number }>;
 };
 
 type CartItem = PosProduct & {
@@ -125,6 +128,30 @@ function formatUnitLabel(unitName?: string): string {
   return unitName;
 }
 
+function physicalParts(product: PosProduct) {
+  return product.stockParts ?? [{ productId: product.id, qty: 1, available: product.stockQty }];
+}
+
+// Maximum total for this line after accounting for every other cart line.
+// A lookup may be newer than the cart. Use the lower observed balance until refresh.
+function lineLimit(product: PosProduct, cart: CartItem[]): number {
+  const parts = new Map(physicalParts(product).map((part) => [part.productId, { ...part, used: 0 }]));
+  for (const other of cart) {
+    if (other.id === product.id) continue;
+    for (const part of physicalParts(other)) {
+      const shared = parts.get(part.productId);
+      if (!shared) continue;
+      shared.available = Math.min(shared.available, part.available);
+      shared.used += other.quantity * part.qty;
+    }
+  }
+  let limit = product.stockQty;
+  for (const { available, used, qty } of parts.values()) {
+    limit = Math.min(limit, Math.floor((available - used) / qty));
+  }
+  return Math.max(0, limit);
+}
+
 function reconcileCartWithProducts(
   currentCart: CartItem[],
   refreshedProducts: PosProduct[],
@@ -142,7 +169,8 @@ function reconcileCartWithProducts(
 
   for (const item of currentCart) {
     const fresh = byId.get(item.id);
-    if (!fresh || fresh.stockQty <= 0) {
+    const limit = fresh ? lineLimit(fresh, nextCart) : 0;
+    if (!fresh || limit <= 0) {
       removedNames.push(item.name);
       continue;
     }
@@ -151,7 +179,7 @@ function reconcileCartWithProducts(
       priceChangedNames.push(fresh.name);
     }
 
-    const nextQty = Math.min(item.quantity, fresh.stockQty);
+    const nextQty = Math.min(item.quantity, limit);
     if (nextQty < item.quantity) {
       clampedNames.push(`${fresh.name} (${nextQty})`);
     }
@@ -163,6 +191,9 @@ function reconcileCartWithProducts(
       category: fresh.category,
       priceMinor: fresh.priceMinor,
       stockQty: fresh.stockQty,
+      onHandQty: fresh.onHandQty,
+      reservedQty: fresh.reservedQty,
+      stockParts: fresh.stockParts,
       unitName: fresh.unitName,
       lowStockThreshold: fresh.lowStockThreshold,
       imageUrl: fresh.imageUrl,
@@ -323,15 +354,19 @@ export default function PosClient({
     [filteredProducts, pageStartIndex],
   );
 
-  const addToCart = (product: PosProduct) => {
+  const addToCart = (product: PosProduct, scanned = false) => {
     if (product.stockQty <= 0 || isPending) {
       return;
     }
 
     const existing = cartRef.current.find((item) => item.id === product.id);
-    if (existing && existing.quantity >= product.stockQty) {
+    const limit = lineLimit(product, cartRef.current);
+    if ((existing?.quantity ?? 0) >= limit) {
+      const detail = product.reservedQty || limit < product.stockQty
+        ? "จำนวนพร้อมขายสำหรับรายการนี้"
+        : "คงเหลือในสต็อก";
       setErrorMessage(
-        `ไม่สามารถเพิ่ม "${product.name}" ได้: คงเหลือในสต็อก ${product.stockQty} ${formatUnitLabel(product.unitName)}`,
+        `ไม่สามารถเพิ่ม "${product.name}" ได้: ${detail} ${limit} ${formatUnitLabel(product.unitName)}`,
       );
       return;
     }
@@ -340,12 +375,12 @@ export default function PosClient({
     resetPendingRequestId();
 
     const nextQty = (existing?.quantity ?? 0) + 1;
-    setLiveAnnouncement(`เพิ่ม ${product.name} ลงตะกร้า จำนวน ${nextQty}`);
+    setLiveAnnouncement(scanned ? `เพิ่ม ${product.name} จากรหัสสินค้า SKU` : `เพิ่ม ${product.name} ลงตะกร้า จำนวน ${nextQty}`);
 
     setCart((prev) => {
       const found = prev.find((item) => item.id === product.id);
+      if ((found?.quantity ?? 0) >= lineLimit(product, prev)) return prev;
       if (found) {
-        if (found.quantity >= product.stockQty) return prev;
         return prev.map((item) =>
           item.id === product.id
             ? { ...product, quantity: item.quantity + 1 }
@@ -382,38 +417,12 @@ export default function PosClient({
           : [...prev, product];
       });
 
-      const existing = cartRef.current.find((item) => item.id === product.id);
       if (product.stockQty <= 0) {
         setErrorMessage(`ไม่สามารถเพิ่ม "${product.name}" ได้: สินค้าหมด`);
-        setSearch("");
-        return;
+      } else {
+        addToCart(product, true);
       }
-
-      if (existing && existing.quantity >= product.stockQty) {
-        setErrorMessage(
-          `ไม่สามารถเพิ่ม "${product.name}" ได้: คงเหลือในสต็อก ${product.stockQty} ${formatUnitLabel(product.unitName)}`,
-        );
-        setSearch("");
-        return;
-      }
-
-      setCart((prev) => {
-        const found = prev.find((item) => item.id === product.id);
-        if (found) {
-          if (found.quantity >= product.stockQty) return prev;
-          return prev.map((item) =>
-            item.id === product.id
-              ? { ...product, quantity: item.quantity + 1 }
-              : item,
-          );
-        }
-        return [...prev, { ...product, quantity: 1 }];
-      });
-
-      setLiveAnnouncement(`เพิ่ม ${product.name} จากรหัสสินค้า SKU`);
       setSearch("");
-      resetPendingRequestId();
-      setErrorMessage(null);
     } catch {
       setErrorMessage("ไม่สามารถค้นหารหัสสินค้าได้ กรุณาลองใหม่อีกครั้ง");
     } finally {
@@ -427,7 +436,7 @@ export default function PosClient({
     resetPendingRequestId();
     setCart((prev) =>
       prev.map((item) =>
-        item.id === id && item.quantity < item.stockQty
+        item.id === id && item.quantity < lineLimit(item, prev)
           ? { ...item, quantity: item.quantity + 1 }
           : item,
       ),
@@ -847,6 +856,7 @@ export default function PosClient({
 
                           <div className="mt-1.5 flex items-center justify-between gap-2">
                             <span
+                              title="จำนวนพร้อมขายหลังหักยอดจอง"
                               className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold leading-snug tabular-nums ${
                                 outOfStock
                                   ? "bg-[#FBE8E8] text-[#A32F35]"
@@ -855,10 +865,10 @@ export default function PosClient({
                                     : "bg-[#E1EDDE] text-[#28632D]"
                               }`}>
                               {outOfStock
-                                ? "สินค้าหมด"
+                                ? product.reservedQty ? "จองครบแล้ว" : "สินค้าหมด"
                                 : lowStock
                                   ? `ใกล้หมด ${product.stockQty} ${unitLabel}`
-                                  : `เหลือ ${product.stockQty} ${unitLabel}`}
+                                  : `พร้อมขาย ${product.stockQty} ${unitLabel}`}
                             </span>
 
                             <span
@@ -871,6 +881,11 @@ export default function PosClient({
                           <Plus size={18} strokeWidth={2.5} />
                         </span>
                       </div>
+                      {!!product.reservedQty && (
+                        <p className="mt-1 text-xs text-[#71665F] tabular-nums">
+                          คงเหลือจริง {product.onHandQty} · จอง {product.reservedQty}
+                        </p>
+                      )}
                     </div>
                   </button>
                 );
@@ -1064,7 +1079,7 @@ export default function PosClient({
                               <button
                                 type="button"
                                 aria-label={`เพิ่มจำนวน ${item.name}`}
-                                disabled={isPending || item.quantity >= item.stockQty}
+                                disabled={isPending || item.quantity >= lineLimit(item, cart)}
                                 onClick={() => increaseQty(item.id)}
                                 className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[#30241F] transition-colors hover:bg-[#E5DFD9]/70 disabled:cursor-not-allowed disabled:opacity-40">
                                 <Plus size={14} strokeWidth={2.5} aria-hidden="true" />

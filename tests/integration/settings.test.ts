@@ -34,6 +34,7 @@ describe("StoreSettings management & currency lock integration", () => {
     const { prisma } = dbHandle;
     await prisma.$executeRawUnsafe(`
       TRUNCATE TABLE
+        "Ingredient",
         "AuditLog",
         "Payment",
         "SaleDiscount",

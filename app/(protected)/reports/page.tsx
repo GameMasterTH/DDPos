@@ -52,8 +52,7 @@ export default async function ReportsPage({ searchParams }: ReportsPageProps) {
             Sales Reports
           </h1>
           <p className="mt-1 text-sm text-muted">
-            Revenue, product, category, cashier, and shift summaries
-            (Asia/Bangkok)
+            ยอดขาย คืนเงิน เงินสดตามกะ และต้นทุนขายตามเวลาไทย
           </p>
         </div>
 

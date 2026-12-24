@@ -3,7 +3,7 @@ import Link from "next/link";
 import { navigation, type Feature } from "./navigation";
 import styles from "./MainMenu.module.css";
 
-const storeOperations = ["shifts", "transactions", "products"] as const;
+const storeOperations = ["shifts", "transactions", "orders", "products", "ingredients", "recipes", "production"] as const;
 const storeManagement = ["dashboard", "reports", "promotions", "settings"] as const;
 const primaryDescriptions: Partial<Record<Feature, string>> = {
   pos: "ขายสินค้าหน้าร้าน",
@@ -12,6 +12,10 @@ const primaryDescriptions: Partial<Record<Feature, string>> = {
 };
 
 function MenuIllustration({ feature, primary = false }: { feature: Feature; primary?: boolean }) {
+  if (feature === "ingredients" || feature === "recipes" || feature === "production" || feature === "orders") {
+    const Icon = navigation[feature].icon;
+    return <Icon aria-hidden className={`${styles.featureIcon} text-primary`} strokeWidth={1.5} />;
+  }
   return (
     <Image
       src={`/menu/${feature}.webp`}
@@ -46,14 +50,15 @@ function FeatureGrid({ features }: { features: readonly Feature[] }) {
 
   const mobileRemainder = features.length % 3;
   const mobileStart = ["", "max-lg:col-start-3", "max-lg:col-start-2"][mobileRemainder];
+  const desktopGrid = features.length > 10 ? "lg:grid-cols-12" : features.length > 8 ? "lg:grid-cols-10" : "lg:grid-cols-8";
 
   return (
     <section aria-label="เมนูรอง">
-      <ul className={`${styles.featureGrid} mx-auto grid w-full grid-cols-6 lg:grid-cols-8`}>
+      <ul className={`${styles.featureGrid} mx-auto grid w-full grid-cols-6 ${desktopGrid}`}>
         {features.map((feature, index) => {
           const { href, label } = navigation[feature];
           return (
-            <li key={feature} className={`col-span-2 min-w-0 ${index === features.length - mobileRemainder ? mobileStart : ""} ${features.length === 1 ? "lg:col-start-4" : ""}`}>
+            <li key={feature} className={`col-span-2 min-w-0 ${index === features.length - mobileRemainder ? mobileStart : ""} ${features.length === 1 ? "lg:col-start-4" : features.length === 2 && index === 0 ? "lg:col-start-3" : ""}`}>
               <Link href={href} className={`${styles.feature} flex h-full min-h-11 flex-col items-center justify-center gap-1 border border-border-warm bg-surface px-1 py-1.5 text-center font-bold leading-tight text-ink sm:px-3`}>
                 <MenuIllustration feature={feature} />
                 <span>{label}</span>

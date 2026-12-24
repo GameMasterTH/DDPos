@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildActivityCsv,
   buildSalesCsv,
   CSV_SCHEMA_VERSION,
   sanitizeCsvCell,
@@ -107,4 +108,20 @@ describe("CSV export helpers", () => {
     expect(dataRow).toContain("'=SUM(A1:A2)");
     expect(dataRow).toContain("'  =cmd|' /C calc'!A0");
   });
+});
+
+it("protects activity text, leaves unknown profit empty and enforces the exact export limit", () => {
+  const data = {
+    soldMinor: 1, refundMinor: 2, netMinor: -1, byDay: [], drawers: [],
+    cost: { knownLines: 0, unknownLines: 1, profitMinor: null, marginPercent: null,
+      knownCostMinor: "0", basis: null, effectiveAt: null },
+    stock: [{ sku: "@SKU", name: "=cake", reserved: 1, onHand: 2, available: 1 }],
+    demand: { pending: 1, ready: 0, unallocated: 0, allocated: 0, plannedUnits: 2, producedUnits: 0, wasteUnits: 0, lossMinor: "0" },
+  };
+  const build = (limit: number) => buildActivityCsv(data, "2026-10-01", "2026-10-02", limit);
+  const { csv, rowCount } = build(5000);
+  expect(csv).toContain("stock_now,'@SKU,name,'=cake");
+  expect(csv).toContain("profitMinor,\r\n");
+  expect(build(rowCount).csv).toBe(csv);
+  expect(() => build(rowCount - 1)).toThrow(/limit/);
 });

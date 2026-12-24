@@ -58,6 +58,7 @@ export const listSalesQuerySchema = z.object({
 });
 
 export const voidSaleSchema = z.object({
+  fullReturnConfirmed: z.boolean().optional(),
   saleId: z.string().trim().min(1, "Sale ID is required"),
   reason: z
     .string()
@@ -70,6 +71,13 @@ export const voidSaleSchema = z.object({
       (val) => val === true,
       "You must confirm that the cash refund has been handled.",
     ),
+  returnValues: z.array(z.strictObject({
+    productId: z.string().trim().min(1).max(128),
+    valueMinor: z.number().int().nonnegative().max(MAX_SAFE_MINOR_INT32),
+  })).max(100 * 30).refine(
+    values => new Set(values.map(({ productId }) => productId)).size === values.length,
+    "Enter one return cost per physical SKU.",
+  ).optional(),
 });
 
 export type ListSalesQuery = z.input<typeof listSalesQuerySchema>;

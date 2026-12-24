@@ -1,4 +1,5 @@
 import "server-only";
+import { isLocalTestTarget } from "./test-target";
 import { z } from "zod";
 
 const pgUrlSchema = z
@@ -59,4 +60,16 @@ export function getServerEnv(): ServerEnv {
 
 export function resetServerEnvCacheForTest(): void {
   cachedEnv = null;
+}
+
+// Synthetic LINE is only reachable from a local test harness. Never load live credentials.
+export function lineSimulation() {
+  if (process.env.NODE_ENV !== "test" || process.env.LINE_SIMULATION_ENABLED !== "true"
+      || process.env.BAKERY_ORDERS_ENABLED !== "true") return null;
+  const url = new URL(getServerEnv().DATABASE_URL);
+  const secret = process.env.LINE_SIMULATION_SECRET;
+  const key = process.env.LINE_SIMULATION_KEY;
+  if (!isLocalTestTarget(url)
+      || !secret || secret.length < 32 || !key || !/^[a-f0-9]{64}$/i.test(key) || key === secret) return null;
+  return { secret, key: Buffer.from(key, "hex") };
 }

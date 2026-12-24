@@ -3,7 +3,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { hashPassword } from "@/lib/server/password";
 import type { AuthUser } from "@/lib/server/session";
 import { createProduct } from "@/modules/products/service";
-import { exportSalesCsv, getSalesReport } from "@/modules/reports/service";
+import { randomUUID } from "node:crypto";
+import { activateValuation } from "@/modules/costing/activation";
+import { exportActivityCsv, exportSalesCsv, getSalesReport } from "@/modules/reports/service";
 import { voidSale } from "@/modules/sales/queries";
 import { checkoutSale } from "@/modules/sales/service";
 import { openShift } from "@/modules/shifts/service";
@@ -37,6 +39,7 @@ describe("Sales Reports & CSV Export integration", () => {
     const { prisma } = dbHandle;
     await prisma.$executeRawUnsafe(`
       TRUNCATE TABLE
+        "Ingredient",
         "CashMovement",
         "Shift",
         "AuditLog",
@@ -104,6 +107,61 @@ describe("Sales Reports & CSV Export integration", () => {
       },
     });
     cashier2Actor = { id: c2.id, username: c2.username, role: c2.role };
+  });
+
+  it("attributes sales, costs and reversals to their Bangkok days and actual drawers", async () => {
+    const { prisma } = dbHandle;
+    const p = await createProduct(prisma, managerActor, {
+      sku: "RPT-COST", name: "=Cake", categoryId: cakeCategoryId, priceMinor: 100, openingStock: 4,
+    });
+    const drawer = await openShift(prisma, cashier1Actor, { requestId: randomUUID(), openingCashMinor: 500 });
+    const sell = () => checkoutSale(prisma, cashier1Actor, {
+      requestId: randomUUID(), items: [{ productId: p.id, qty: 1, expectedPriceMinor: 100 }], cashReceivedMinor: 100,
+    });
+    const legacy = await sell();
+    await activateValuation(prisma, managerActor, {
+      requestId: randomUUID(), verified: true, items: [{ productId: p.id, quantity: 3, valueMinor: "101" }],
+    });
+    const sale = await sell();
+    const refundDrawer = await openShift(prisma, managerActor, { requestId: randomUUID(), openingCashMinor: 500 });
+    await voidSale(prisma, managerActor, { saleId: sale.saleId, reason: "Complete return", refundConfirmed: true });
+    const midnight = new Date("2026-10-02T17:00:00Z");
+    await prisma.valuationActivation.updateMany({ data: {
+      effectiveAt: new Date("2026-10-01T17:00:00Z"), businessDate: new Date("2026-10-02"),
+    } });
+    await prisma.sale.update({ where: { id: legacy.saleId }, data: { createdAt: new Date("2026-10-01") } });
+    await prisma.sale.update({ where: { id: sale.saleId }, data: {
+      createdAt: new Date(+midnight - 1), voidedAt: midnight, refundConfirmedAt: midnight,
+    } });
+    const read = async (fromDate: string, toDate = fromDate) =>
+      (await getSalesReport(prisma, managerActor, { fromDate, toDate })).activity;
+    expect(await read("2026-10-02")).toMatchObject({
+      soldMinor: 100, refundMinor: 0, drawers: [{ shiftId: drawer.id, netMinor: 100 }],
+      byDay: [{ date: "2026-10-02" }], stock: [{ available: 3, reserved: 0 }],
+      cost: { knownCostMinor: "34", profitMinor: "66", marginPercent: "66.00" },
+    });
+    expect(await read("2026-10-03")).toMatchObject({
+      soldMinor: 0, refundMinor: 100, drawers: [{ shiftId: refundDrawer.id, netMinor: -100 }],
+      cost: { knownCostMinor: "-34", profitMinor: "-66" },
+    });
+    expect((await read("2026-10-02","2026-10-03")).cost).toMatchObject({ profitMinor: "0", marginPercent: null });
+    expect((await read("2026-10-01","2026-10-02")).cost).toMatchObject({
+      knownLines: 1, unknownLines: 1, profitMinor: null, marginPercent: null,
+    });
+    const range = { fromDate: "2026-10-03", toDate: "2026-10-03" };
+    const { csv } = await exportActivityCsv(prisma, managerActor, range);
+    expect(csv).toContain("cash," + refundDrawer.id + ",netMinor,-100");
+    expect(csv).toContain("'=Cake");
+    expect(csv).toContain("cash," + refundDrawer.id + ",cashierName,manager1");
+    // Even a stray imported cost on a sale before activation must not count as covered.
+    await prisma.saleItem.updateMany({ where: { saleId: legacy.saleId }, data: { cogsMinor: BigInt(40) } });
+    expect((await read("2026-10-01","2026-10-02")).cost).toMatchObject({
+      unknownLines: 1, knownCostMinor: "34", profitMinor: null,
+    });
+    await prisma.saleItem.updateMany({ where: { saleId: legacy.saleId }, data: { cogsMinor: null } });
+    await prisma.sale.update({ where: { id: sale.saleId }, data: { refundConfirmedAt: null } });
+    expect((await read("2026-10-03")).drawers).toMatchObject([{ shiftId: null, netMinor: -100 }]);
+    await expect(exportActivityCsv(prisma, cashier1Actor, range)).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 
   it("reconciles gross, completed, voided, net sales and all breakdowns across completed and voided sales", async () => {

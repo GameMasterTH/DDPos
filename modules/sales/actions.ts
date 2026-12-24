@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { requireActionPermission } from "@/lib/server/auth";
 import { db } from "@/lib/server/db";
 import { toActionError, type ActionResult } from "@/lib/server/errors";
-import { getSaleReceipt, voidSale } from "./queries";
+import { getSaleReceipt, getVoidReturnValueRequirements, voidSale, type VoidReturnValueRequirement } from "./queries";
+import type { VoidSaleInput } from "./schema";
 import { checkoutSale, type ReceiptDTO } from "./service";
 
 export async function checkoutSaleAction(input: {
@@ -41,11 +42,19 @@ export async function getSaleReceiptAction(
   }
 }
 
-export async function voidSaleAction(input: {
-  saleId: string;
-  reason: string;
-  refundConfirmed: boolean;
-}): Promise<ActionResult<ReceiptDTO>> {
+export async function getVoidReturnValueRequirementsAction(
+  saleId: string,
+): Promise<ActionResult<VoidReturnValueRequirement[]>> {
+  try {
+    const session = await requireActionPermission("transactions:void");
+    const data = await getVoidReturnValueRequirements(db, session.user, saleId);
+    return { ok: true, data };
+  } catch (err) {
+    return toActionError(err);
+  }
+}
+
+export async function voidSaleAction(input: VoidSaleInput): Promise<ActionResult<ReceiptDTO>> {
   try {
     const session = await requireActionPermission("transactions:void");
     const receipt = await voidSale(db, session.user, input);

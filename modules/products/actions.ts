@@ -19,6 +19,7 @@ export async function createProductAction(input: {
   categoryId: string;
   priceMinor: number;
   openingStock: number;
+  openingValueMinor?: number;
   unitName?: string;
   variantGroup?: string | null;
   lowStockThreshold?: number;

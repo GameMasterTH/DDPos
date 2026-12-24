@@ -109,19 +109,19 @@ export default function DashboardClient({
   const salesDelta = useMemo(
     () =>
       computeSalesDeltaBadge(
-        summary.todayCompletedSalesMinor,
-        summary.yesterdayCompletedSalesMinor,
+        summary.todaySalesMinor,
+        summary.yesterdaySalesMinor,
       ),
-    [summary.todayCompletedSalesMinor, summary.yesterdayCompletedSalesMinor],
+    [summary.todaySalesMinor, summary.yesterdaySalesMinor],
   );
 
   const ordersDelta = useMemo(
     () =>
       computeOrdersDeltaBadge(
-        summary.todayCompletedOrdersCount,
-        summary.yesterdayCompletedOrdersCount,
+        summary.todaySalesCount,
+        summary.yesterdaySalesCount,
       ),
-    [summary.todayCompletedOrdersCount, summary.yesterdayCompletedOrdersCount],
+    [summary.todaySalesCount, summary.yesterdaySalesCount],
   );
 
   const chartSeries: DashboardChartPoint[] = useMemo(() => {
@@ -160,11 +160,12 @@ export default function DashboardClient({
 
   const stockHealthItems = summary.lowStockProducts.slice(0, 3);
   const lowStockListItems = summary.lowStockProducts.slice(0, 3);
-  const recentOrders = summary.recentSales.slice(0, 4);
+  const recentSales = summary.recentSales.slice(0, 4);
   const topProducts = summary.topSellingProductsToday.slice(0, 3);
+  const { orders, production } = summary.operations;
 
   return (
-    <div className="flex flex-col gap-3 p-4 sm:p-5 xl:h-full xl:min-h-[42rem]">
+    <div className={`flex flex-col gap-3 p-4 sm:p-5 xl:h-full ${orders || production ? "xl:min-h-[52rem]" : "xl:min-h-[42rem]"}`}>
       {/* Header */}
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <div>
@@ -196,7 +197,7 @@ export default function DashboardClient({
           <div className="min-w-0 flex-1">
             <p className="text-xs font-medium text-white/85">ยอดขายวันนี้</p>
             <p className="truncate text-xl font-bold leading-tight tabular-nums sm:text-2xl">
-              {formatThb(summary.todayCompletedSalesMinor)}
+              {formatThb(summary.todaySalesMinor)}
             </p>
             <span
               className={`mt-1 inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
@@ -217,10 +218,10 @@ export default function DashboardClient({
             <ShoppingBag size={20} strokeWidth={1.9} aria-hidden="true" />
           </div>
           <div className="min-w-0 flex-1">
-            <p className="text-xs font-medium text-[#71665F]">ออเดอร์ทั้งหมด</p>
+            <p className="text-xs font-medium text-[#71665F]">บิลขายวันนี้</p>
             <p className="flex items-baseline gap-1 text-[#30241F]">
               <span className="text-xl font-bold leading-tight tabular-nums sm:text-2xl">
-                {summary.todayCompletedOrdersCount}
+                {summary.todaySalesCount}
               </span>
               <span className="text-xs font-medium text-[#71665F]">รายการ</span>
             </p>
@@ -263,19 +264,58 @@ export default function DashboardClient({
             <AlertTriangle size={20} strokeWidth={1.9} aria-hidden="true" />
           </div>
           <div className="min-w-0 flex-1">
-            <p className="text-xs font-medium text-[#71665F]">ออเดอร์ยกเลิก</p>
+            <p className="text-xs font-medium text-[#71665F]">คืนเงินวันนี้</p>
             <p className="flex items-baseline gap-1 text-[#30241F]">
               <span className="text-xl font-bold leading-tight tabular-nums sm:text-2xl">
-                {summary.todayVoidedOrdersCount}
+                {summary.todayRefundsCount}
               </span>
               <span className="text-xs font-medium text-[#71665F]">รายการ</span>
             </p>
             <span className="mt-1 inline-flex items-center rounded-full bg-white/80 px-2 py-0.5 text-[11px] font-semibold text-[#71665F] tabular-nums">
-              ยอดยกเลิก {formatThb(summary.todayVoidedSalesMinor)}
+              คืน {formatThb(summary.todayRefundsMinor)} · สุทธิ {formatThb(summary.todayNetMinor)}
             </span>
           </div>
         </article>
       </section>
+
+      {(orders || production) && (
+        <section aria-label="ออเดอร์และงานผลิต" className="grid shrink-0 gap-3 sm:grid-cols-2">
+          {orders && (
+            <article className="rounded-2xl border border-[#E5DFD9] bg-white p-4">
+              <Link href="/orders" className="font-semibold text-[#793E25] hover:underline">
+                ออเดอร์ที่ยังเปิด
+              </Link>
+              <dl className="mt-2 grid grid-cols-2 gap-2 text-sm text-[#71665F]">
+                <div><dt>ฉบับร่าง</dt><dd className="font-semibold text-[#30241F]">{orders.drafts}</dd></div>
+                <div><dt>ยืนยันแล้ว</dt><dd className="font-semibold text-[#30241F]">{orders.confirmed}</dd></div>
+                <div><dt>รอจัดจอง (ในกลุ่มยืนยันแล้ว)</dt><dd className="font-semibold text-[#30241F]">{orders.unallocated}</dd></div>
+                <div><dt>พร้อมรับ</dt><dd className="font-semibold text-[#30241F]">{orders.ready}</dd></div>
+              </dl>
+            </article>
+          )}
+          {production && (
+            <article className="rounded-2xl border border-[#E5DFD9] bg-white p-4">
+              <Link href="/production" className="font-semibold text-[#793E25] hover:underline">
+                งานผลิตที่ยังเปิด
+              </Link>
+              <dl className="mt-2 grid grid-cols-2 gap-2 text-sm text-[#71665F]">
+                <div>
+                  <dt>วางแผนแล้ว</dt>
+                  <dd className="font-semibold text-[#30241F]">
+                    {production.plannedBatches} รอบ · แผน {production.plannedUnits} ชิ้น
+                  </dd>
+                </div>
+                <div>
+                  <dt>กำลังผลิต</dt>
+                  <dd className="font-semibold text-[#30241F]">
+                    {production.activeBatches} รอบ · แผน {production.activePlannedUnits} ชิ้น
+                  </dd>
+                </div>
+              </dl>
+            </article>
+          )}
+        </section>
+      )}
 
       {/* Row 2: Sales Chart + Inventory Health */}
       <section className="grid min-h-0 flex-1 grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
@@ -457,14 +497,14 @@ export default function DashboardClient({
           ) : (
             <ul className="min-h-0 flex-1 divide-y divide-[#E5DFD9] overflow-y-auto">
               {stockHealthItems.map((product) => {
-                const isOut = product.stockQty <= 0;
+                const isOut = product.availableQty <= 0;
                 const isLow =
-                  product.stockQty > 0 &&
-                  product.stockQty <= product.lowStockThreshold;
-                const scaleMax = Math.max(product.lowStockThreshold * 2, product.stockQty, 1);
+                  product.availableQty > 0 &&
+                  product.availableQty <= product.lowStockThreshold;
+                const scaleMax = Math.max(product.lowStockThreshold * 2, product.availableQty, 1);
                 const pct = Math.max(
                   isOut ? 0 : 8,
-                  Math.min(100, (product.stockQty / scaleMax) * 100),
+                  Math.min(100, (product.availableQty / scaleMax) * 100),
                 );
                 const unit = formatUnitLabel(product.unitName);
 
@@ -491,12 +531,14 @@ export default function DashboardClient({
                                 ? "bg-[#FFF1DF] text-[#99500F]"
                                 : "bg-[#E1EDDE] text-[#28632D]"
                           }`}>
-                          {isOut ? "สินค้าหมด" : isLow ? "ใกล้หมด" : "พร้อมขาย"}
+                          {isOut ? "ไม่มีพร้อมขาย" : isLow ? "ใกล้หมด" : "พร้อมขาย"}
                         </span>
                       </div>
                       <p className="text-[11px] text-[#71665F] tabular-nums">
-                        คงเหลือ {product.stockQty} {unit} (เกณฑ์ ≤{" "}
-                        {product.lowStockThreshold})
+                        พร้อมขาย {product.availableQty} {unit} (เกณฑ์ ≤ {product.lowStockThreshold})
+                      </p>
+                      <p className="text-[11px] text-[#71665F] tabular-nums">
+                        คงเหลือจริง {product.stockQty} · จอง {product.reservedQty}
                       </p>
                       <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-[#EFEAE5]">
                         <div
@@ -524,7 +566,7 @@ export default function DashboardClient({
         {/* Recent Orders */}
         <article className="flex min-h-0 flex-col rounded-[16px] border border-[#E5DFD9]/80 bg-white/95 p-4 shadow-[0_2px_10px_rgb(48_36_31/5%)] lg:col-span-5">
           <div className="mb-2 flex shrink-0 items-center justify-between gap-2">
-            <h2 className="text-base font-bold text-[#30241F]">ออเดอร์ล่าสุด</h2>
+            <h2 className="text-base font-bold text-[#30241F]">บิลขายล่าสุด</h2>
             <Link
               href="/transactions"
               className="text-xs font-semibold text-[#793E25] hover:underline sm:text-sm">
@@ -532,7 +574,7 @@ export default function DashboardClient({
             </Link>
           </div>
 
-          {recentOrders.length === 0 ? (
+          {recentSales.length === 0 ? (
             <p className="flex flex-1 items-center justify-center text-sm text-[#71665F]">
               ยังไม่มีรายการขายในระบบ
             </p>
@@ -552,7 +594,7 @@ export default function DashboardClient({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E5DFD9]">
-                  {recentOrders.map((sale) => (
+                  {recentSales.map((sale) => (
                     <tr key={sale.id} className="hover:bg-[#F8F6F3]/60">
                       <td className="py-1.5 pr-2 pl-2">
                         <div className="font-mono text-xs font-semibold text-[#30241F]">
@@ -606,9 +648,9 @@ export default function DashboardClient({
           ) : (
             <ul className="min-h-0 flex-1 divide-y divide-[#E5DFD9] overflow-y-auto">
               {lowStockListItems.map((item) => {
-                const isOut = item.stockQty <= 0;
+                const isOut = item.availableQty <= 0;
                 const isLow =
-                  item.stockQty > 0 && item.stockQty <= item.lowStockThreshold;
+                  item.availableQty > 0 && item.availableQty <= item.lowStockThreshold;
                 const unit = formatUnitLabel(item.unitName);
 
                 return (
@@ -626,7 +668,7 @@ export default function DashboardClient({
                         {item.name}
                       </p>
                       <p className="text-[11px] text-[#71665F] tabular-nums">
-                        คงเหลือ {item.stockQty} {unit}
+                        พร้อมขาย {item.availableQty} {unit}
                       </p>
                     </div>
                     <span
@@ -637,7 +679,7 @@ export default function DashboardClient({
                             ? "bg-[#FFF1DF] text-[#99500F]"
                             : "bg-[#E1EDDE] text-[#28632D]"
                       }`}>
-                      {isOut ? "หมดแล้ว" : isLow ? "ควรสั่งซื้อ" : "ปกติ"}
+                      {isOut ? "ไม่มีพร้อมขาย" : isLow ? "ควรสั่งซื้อ" : "ปกติ"}
                     </span>
                   </li>
                 );

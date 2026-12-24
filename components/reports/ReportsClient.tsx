@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CalendarRange, Download, ReceiptText, Wallet, Ban } from "lucide-react";
 import { inputStyle, labelStyle, pageStyle, panelStyle, primaryButton, secondaryButton, titleStyle } from "@/components/ui/styles";
+import ActivityReport from "./ActivityReport";
 import ReportTable from "./ReportTable";
 import { DEFAULT_LOCALE, DEFAULT_TIMEZONE, formatThb } from "@/lib/currency";
 import type {
@@ -47,6 +48,7 @@ export default function ReportsClient({
     });
 
   const exportUrl = `/api/reports/export?from=${encodeURIComponent(report.fromDate)}&to=${encodeURIComponent(report.toDate)}`;
+  const activityExportUrl = `/api/reports/export?type=activity&from=${encodeURIComponent(report.fromDate)}&to=${encodeURIComponent(report.toDate)}`;
   const refundExportUrl = `/api/reports/export?type=out-of-shift-refunds&from=${encodeURIComponent(outOfShiftRefunds.fromDate)}&to=${encodeURIComponent(outOfShiftRefunds.toDate)}`;
 
   const salesColumns = ["Completed Orders", "Completed Sales", "Voided Orders", "Voided Sales"];
@@ -61,8 +63,8 @@ export default function ReportsClient({
     <div className={pageStyle}>
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className={titleStyle}>Sales Reports</h1>
-        <a href={exportUrl} className={primaryButton}>
-          <Download size={16} aria-hidden /> Export CSV
+        <a href={activityExportUrl} className={primaryButton}>
+          <Download size={16} aria-hidden /> ส่งออกรายงานกิจกรรม CSV
         </a>
       </header>
 
@@ -89,10 +91,21 @@ export default function ReportsClient({
         {rangeError && <p id="range-error" role="alert" className="w-full text-sm text-danger">{rangeError}</p>}
       </form>
       <p className="text-sm text-muted" role="status">
-        Sales date · <strong className="text-ink">{report.fromDate} to {report.toDate}</strong> · {DEFAULT_TIMEZONE}
+        ช่วงรายงาน <strong className="text-ink">{report.fromDate} ถึง {report.toDate}</strong> · {DEFAULT_TIMEZONE}
       </p>
 
-      {/* KPI Summary Cards */}
+      <ActivityReport activity={report.activity} shifts={report.byShift} />
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-muted">CSV แบบเดิมตามวันที่ขายและสถานะบิลปัจจุบัน</p>
+        <a href={exportUrl} className={secondaryButton}><Download size={16} aria-hidden /> Export CSV</a>
+      </div>
+      <details className={panelStyle + " min-w-0 p-4"}>
+        <summary className="cursor-pointer font-bold">รายละเอียดตามวันที่ขายเดิมและสถานะบิลปัจจุบัน</summary>
+        <p className="my-3 text-sm text-muted">
+          ตารางในส่วนนี้จัดบิลตามวันที่ขายเดิม แม้จะคืนเงินคนละวัน ใช้รายงานกิจกรรมด้านบนเพื่อตรวจยอดตามวันที่คืนเงิน
+        </p>
+        <div className="grid min-w-0 gap-4">
       <div className="grid gap-3 [overflow-wrap:anywhere] sm:grid-cols-3">
         <div className={panelStyle + " p-4"}>
           <ReceiptText className="float-right text-primary" size={19} aria-hidden />
@@ -169,6 +182,9 @@ export default function ReportsClient({
           </span>, formatDateTime(row.openedAt), ...salesCells(row)],
         }))} />
 
+        </div>
+      </details>
+
       <ReportTable title="Out-of-Shift Refund Reconciliation (Refund Date)"
         columns={["Invoice", "Refunded At", "Sold At", "Manager", "Channel", "Reason", "Amount"]} numeric={1}
         empty="No out-of-shift refunds recorded for this refund date range."
@@ -186,8 +202,7 @@ export default function ReportsClient({
           <div className="min-w-48 flex-1">
             <p className="text-xs text-muted mt-0.5">
               Manager cash reserve refunds executed without an open shift ·
-              grouped by refund date ({outOfShiftRefunds.timezone}), distinct
-              from sales-date revenue above.
+              grouped by refund date ({outOfShiftRefunds.timezone}).
             </p>
           </div>
           <a

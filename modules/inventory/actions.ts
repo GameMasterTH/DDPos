@@ -21,6 +21,7 @@ import {
 export async function adjustStockAction(input: {
   productId: string;
   delta: number;
+  valueMinor?: number;
   reason: string;
 }): Promise<ActionResult<AdjustStockResult>> {
   try {

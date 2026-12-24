@@ -56,6 +56,18 @@
 
 ## 4. Test & CI Isolation Policy
 
+### Bakery baseline rehearsal
+
+Use an isolated PostgreSQL 18 cluster bound to loopback, dedicated port, and disposable non-superuser role. Verify the server data directory as the test cluster operator. Check `current_database()`, `current_user`, and `inet_server_port()` before any destructive step. Use `ddpos_test` for migrations and tests. Set DATABASE_URL, MIGRATION_DATABASE_URL and TEST_DATABASE_URL explicitly to the same verified endpoint before invoking Prisma. Never inherit a migration target from the development .env. Stop on any mismatch.
+
+Vitest integration setup and Playwright global setup verify TEST_DATABASE_URL and the connected database, user, server address and port. Use 127.0.0.1 and either no query or exactly `?schema=public`. The pinned GitHub Actions PostgreSQL service may return a private bridge address for ddpos_ci on port 5432. Only use a dedicated stable listener. Keep the tests sequential across runners.
+
+Under the current ddpos_test-only approval, rehearse recovery inside that disposable database by extracting the trusted custom archive with pg_restore and executing the recovery SQL inside BEGIN and ROLLBACK with psql -X -v ON_ERROR_STOP=1. Confirm table contents and reconciliation before rollback. Never run scripts/restore-postgres.ps1 under this approval. For a separately approved restore rehearsal, that script accepts only RESTORE_VERIFY_DATABASE_URL for 127.0.0.1/ddpos_restore_verify, with a non-superuser and clean PGSERVICE, PGHOSTADDR and PGOPTIONS. It verifies identity and runs pg_restore --clean --if-exists --single-transaction --exit-on-error. A successful run replaces the verification copy. On failure confirm the previous contents remain intact.
+
+The backup and restore scripts read the working copy's own `.env` directly. Process overrides alone cannot redirect those scripts. Check the migrator URL, app fallback, test URL, and restore URL without printing credentials. The restore script uses `--clean`. Rehearse the round trip with a disposable marker before migrations, then repeat with representative sale and inventory records. Compare counts and historical snapshots and run [recovery SQL](DATABASE_OPERATIONS.md#4-read-only-recovery-verification-queries). Review legacy refund rows individually. Verify uploads separately for a store recovery.
+
+Run integration and Playwright sequentially when sharing the same disposable database. Treat a virtual SKU with nonzero stock as a release blocker. Review the [Phase 0 findings](DDPOS_BAKERY_PHASE_0.md) before enabling any bakery workflow. A future rollback to pre-reservation software requires clearing active holds under approved policy and reconciling stock first. Preserve valuation-aware processing after COGS activation or suspend affected writes pending reconciliation.
+
 - **CRITICAL:** Both `npm run test:integration` and `npm run test:e2e` execute **`TRUNCATE TABLE ... RESTART IDENTITY CASCADE`** against `TEST_DATABASE_URL`.
 - Verify `TEST_DATABASE_URL` targets **`ddpos_test`** (never `ddpos_dev` or a production database) before running them locally.
 - GitHub Actions CI (`.github/workflows/ci.yml`) provisions an ephemeral `postgres:18` service container with an isolated `ddpos_test` database and runs:
@@ -111,9 +123,75 @@ Current consistent naming convention across the repository (historical `Sale.sto
 
 ---
 
-## 7. Dependency Audit Finding (`npm audit` — Resolved)
+## 7. Dependency audit history
 
 - Previously, `npm audit` and `npm audit --omit=dev` reported **3 high** advisories in the transitive Prisma CLI chain: `effect <=3.22.0` → `@prisma/config >=6.13.0-dev.1` → `prisma >=6.13.0-dev.1` (**GHSA-7589-6fvf-x4pw**, ReDoS in `Schema.TemplateLiteral` compiled regex).
 - **Resolved via `package.json` override**: `"overrides": { "effect": "3.22.6" }` upgrades only `effect` from `3.20.0` to `3.22.6` while keeping `prisma`, `@prisma/client`, and `@prisma/adapter-pg` strictly pinned at **`7.10.1`** (Brain Note `f345dadd`).
 - **Do NOT run `npm audit fix --force`**: still never downgrade/upgrade Prisma across major versions away from `7.10.1`.
-- Verification: `npm audit` reports `found 0 vulnerabilities` (exit `0`), `npx prisma validate` succeeds, and `npm run db:generate` generates Prisma Client `7.10.1` cleanly. Remove the override only once a `7.x` patch of `prisma` / `@prisma/config` updates `effect` natively to `>=3.22.1`.
+- At the time of the effect override, `npm audit` reported `found 0 vulnerabilities` (exit `0`), `npx prisma validate` succeeds, and `npm run db:generate` generates Prisma Client `7.10.1` cleanly. Remove the override only once a `7.x` patch of `prisma` / `@prisma/config` updates `effect` natively to `>=3.22.1`.
+
+Phase 0 later reported two high entries in the Prisma/mysql2 chain. The Prisma-scoped mysql2 3.25.0 override cleared both audits. Keep the Prisma 7.10.1 pin. Review the [baseline evidence](DDPOS_BAKERY_PHASE_0.md) and repeat both audits when changing the lockfile.
+
+## 8. Bakery ingredients and recipes
+
+Leave BAKERY_INGREDIENTS_ENABLED unset or false unless the Phase 2 release has been accepted and authorized. This server setting controls both manager routes, menu entries and all corresponding server actions. Restart the application after changing it. Cashiers have no ingredient or recipe access. Enable only in an isolated rehearsal for tests, including the manager opening, lot reconciliation and recipe scaling browser workflow.
+
+1. Verify the database role, host, port, database name and destination of each backup and restore. Rehearse the additive 20261224000000_ingredients_recipes migration on an isolated copy. Compare the historical sales, payments, product balances, bundle components and receipt lines with the original.
+2. Record each measured opening before the first normal receipt. Enter the actual value for each line in baht. Use separate lines for distinct lots, including label expiry and supplier lot where available. Review the draft before posting. On uncertain network outcome, retry the same operation or reload the document status. Do not re-enter a posted opening.
+3. For each ingredient use the lot reconciliation view. Compare total balance and satang with the sum of remaining lots and each lot with signed movements. Every received line must have exactly one internal lot and other states must have none. Investigate a mismatch before production consumption. Never edit movement history.
+4. To roll back, stop ingredient and recipe writes, drain requests, record the last posted IDs and audit timestamps, disable the setting and retain the expanded database. The previous app can run against it before production, reservations and finished-goods valuation activate. A pre-expansion backup can only serve as a recovery point when all subsequent writes are accounted for. Restore separately, reconcile all later receipts and POS activity and obtain approval before replacement. No loss of accepted writes is authorized.
+
+On the isolated restored database, run `psql -X -v ON_ERROR_STOP=1 -f scripts/check-bakery-balances.sql`. All six read-only checks must return zero rows. Compare sorted rows and counts against the source separately to detect missing records.
+
+### Tablet checkout rehearsal
+
+Physical iPad testing is optional by owner decision. Tailscale access is planned for later. If device testing is requested, use the [physical iPad checklist](DDPOS_IPAD_UAT.md) and [results template](DDPOS_IPAD_UAT_RESULTS.csv) for BAK-011 / AC-11b.
+
+Use only the isolated ddpos_test environment after the backup and restore checks. Both Playwright profiles reset test data. Run them sequentially. The default profile uses a production build and Chromium. To run the extra touch rehearsal with WebKit installed, set E2E_TABLET_WEBKIT=true for the test process and run npm run test:e2e. Unset the variable for the full suite. The WebKit profile uses loopback development mode. Do not expose the development server.
+
+For the optional AC-11b check use a physical iPad and a separately approved HTTPS test environment. Record the device, OS, Safari version, build, orientation, tester, time and result for each step. Use synthetic products and test cash only.
+
+1. Sign in as manager, inspect the menu and scroll to its last action. Repeat as cashier and verify restricted pages stay unavailable.
+2. Open a cashier shift. In portrait add a product by touch, change quantity and open the cart. Rotate with the cash keyboard open. Check that the amount and confirm control remain accessible. Repeat starting in landscape.
+3. Check pending controls and recover from a failed submission on isolated data. Before repeating a payment after an uncertain outcome, inspect transaction history. Verify one receipt, one payment, one physical decrement and the expected drawer total.
+4. Open the original receipt and a reprint. With A4 selected, check the Safari print preview for a short and a multi-page receipt. Check Thai glyphs, totals, footer and the reprint marker. Confirm no application controls, duplicate pages or clipped lines. Record any printer hardware limitation separately.
+
+### Production batches and valuation rehearsal
+
+Leave BAKERY_PRODUCTION_ENABLED unset or false outside isolated verification. The page and actions also require BAKERY_INGREDIENTS_ENABLED and manager permission. Live activation and rollout are not authorized. Never insert test activation rows into live data. Rehearse the manager's opening count on /production using synthetic data only. Count every physical SKU including inactive products and enter actual total values. An empty SKU has zero value. The server rejects mismatches against Product and the physical ledger. Confirmation records the UTC instant and Bangkok date and starts first-sale snapshots immediately. Activation persists independently of the page feature flag.
+
+After activation, enter the actual total cost for each finished-goods receipt line. For three items costing ฿100 together enter ฿100.00. Migration `20261224070000_exact_stock_receipt_cost` adds a nullable satang total. Legacy drafts still use unit cost times quantity. A missing cost blocks posting after activation. Preserve a reader and writer that understand exact totals during rollback, or suspend receiving until reconciliation. Never downgrade an active catalog to software unaware of reservations or valuation.
+
+Adjustments adding stock and returns of pre-cutover sales use the current weighted average when stock remains. At zero stock a manager enters actual total value. New products with opening units need actual total value. A covered void restores the original sale cost. Never replace an unknown historical COGS with zero. Demo seed stops after activation. Investigate any physical SKU missing its valuation before further stock writes.
+
+During production select each recipe ingredient and eligible lots through the labelled Bangkok expiry date. Return unused material only to the original lot before completion, with a reason. Close unrecoverable material as waste. Zero sellable yield posts a loss and no output. Do not reopen completed batches.
+
+Before changing the schema, stop writers, identify the target and verify an isolated restore of the backup. After migration 20261224020000, run both scripts/check-bakery-balances.sql and scripts/check-production-balances.sql with psql -X -v ON_ERROR_STOP=1 against the restored copy. Expect zero rows in each result. Compare sorted records and counts for sales, receipts, ingredients, batches, operations, valuations and movements with the source. Investigate mismatches before resuming writes.
+
+The prior application was exercised only before production or valuation writes. After the first such write, disable production and stop stock writers. An older binary can bypass valuation guards. Preserve the database and reconcile operations against movements before a forward fix. A pre-change restore would discard subsequent transactions and requires separate recovery authorization. For an uncertain batch response check the original batch and operation before retrying with the same actor, request ID and payload.
+
+### Orders and reservations
+
+Keep BAKERY_ORDERS_ENABLED and BAKERY_RESERVATIONS_ENABLED false outside approved tests. Check migrations 20261224030000, 20261224040000 and 20261224050000 before using the order UI. In an isolated rehearsal, enable orders alone to create drafts. Confirm that drafts have no holds or payments. With both options enabled, verify a quote and confirm. A shortage leaves the whole order unallocated. Allocate when all components are available. Mark READY only after full allocation. Each operator needs their own open shift at cash collection.
+
+After the scheduled time a manager approves late collection or cancels. After midnight in Bangkok review late collection again and re-confirm the quote for that day. Changes to SKU eligibility or bundle contents suspend fulfillment. Original stock remains held until the new allocation succeeds or a manager cancels. Check order number and linked receipt before repeating any uncertain payment. Only the original operator can replay it. A manager voids only after a complete resellable return and cash refund. Keep the completed order and its sale link.
+
+To stop new reservations, keep orders enabled and set BAKERY_RESERVATIONS_ENABLED=false on every instance. Restart with the new environment in the isolated rehearsal. This also pauses pickup processing. Staff can view holds, and the manager can cancel and release them. To finish existing pickups, use the reservation-aware version under controlled access after checks. Neither disabling a flag nor midnight releases stock. Verify counts and quantities of ACTIVE holds before and after the change. Check scripts/check-order-balances.sql alongside both existing balance scripts on the isolated restore. All queries should return zero rows. Compare counts and sorted data with the source separately. Preserve operation IDs, sale links and audit history.
+
+Never revert to a binary unaware of reservations with active holds. Even after all holds are resolved, preserve access to historical orders and use a valuation-aware version if costs have been activated. A restore to a previous point can lose subsequent sales and requires separate authorization.
+
+### Phase 5 activity reconciliation
+
+Use Reports → activity and its CSV to compare sales at sale time and reversals at refund time, using Bangkok dates. Reconcile the attributed shift with cash sales and confirmed refunds separately from opening cash and other movements. A refund without confirmed drawer attribution stays in the unassigned group. The older status tables classify original receipts by their current status. Keep current inventory and pickup demand separate from cash. The CSV includes amounts in satang for activity, the UTC cutover, ingredient cost basis, counts of known and unknown lines, and blank unavailable results. Above 5,000 data rows the export fails explicitly. Narrow the dates for activity. Stock is always current, so a large catalog alone can exceed the limit.
+
+### Test database controls
+
+Use one disposable role and explicitly set DATABASE_URL, MIGRATION_DATABASE_URL and TEST_DATABASE_URL to the same isolated endpoint before starting a process. Never rely on a shell assignment to DATABASE_URL alone. Prisma loads the migrator URL from dotenv first when it is present. prisma/migration-target.ts checks the target combination if the application database is ddpos_test. Verify the role, address and port via current_user, current_database(), inet_server_addr() and inet_server_port(). Verify the Prisma datasource independently with prisma migrate status. Stop on any difference. Verify backup, restore and ledger checks before any migration or destructive test. Use a separate approved process for live operations.
+
+### Phase 6 synthetic LINE only
+
+Leave LINE_SIMULATION_ENABLED=false. No live client, channel or production ingress is configured. The test handler is available only under NODE_ENV=test with orders enabled, loopback ddpos_test, a disposable signing secret and an independent 32-byte hex key. Never reuse a real channel secret. Keep the key stable for the lifetime of the synthetic queue. The test ingress binds loopback TLS, checks the exact raw method and path before normalization, and forwards only POST /api/line/webhook. Do not expose Next, POS, the database, or this fixture publicly. The ephemeral certificate is only trusted by the local test client.
+
+Run npm run test:integration -- tests/integration/line-ingress.test.ts tests/integration/line-webhook.test.ts in the isolated environment. These tests reset data. OpenSSL is required for the disposable TLS certificate. The order format is ORDER 2099-02-01 15:40 CAKE*2,ROLL*1 in Bangkok time. Use SIM-BOT and SIM- prefixed synthetic event and source IDs. A valid webhook response records supported events durably without confirming orders. Each runSimulationTick purges expired records and handles up to 10 inbound and 10 outbound records. The test harness calls it explicitly. No production scheduler exists. Keep the fake provider alive across simulated worker restarts. Never use real data. A rejected or corrupted event requires review, no raw data is retained for recovery.
+
+Check PENDING and SENDING counts without printing payloads, IDs or keys. Recover a stopped worker with the same keys. An abandoned send is eligible after 60 seconds. Reuse the same retry key until 24 hours from the first attempt. Do not create a fresh notice to resolve an uncertain response. FAILED requires review. ACCEPTED confirms simulated API acceptance only. Managers must close outstanding orders. Each tick deletes event IDs after 30 days from receipt, notices after 30 days from enqueue and encrypted destinations seven days after cancellation or completion. Do not retain simulation data in long-lived backups. For rollback disable ingress and workers, preserve queues and keys, and retain the reservation- and valuation-aware application. Reconcile the queues and run cleanup before resuming. While testing shutdown, resume the cleanup tick in isolation or dispose of test data before expiry.

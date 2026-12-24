@@ -41,6 +41,7 @@ describe("DDPos Final Release Gate v1.0 — A2 & A4", () => {
     const { prisma } = dbHandle;
     await prisma.$executeRawUnsafe(`
       TRUNCATE TABLE
+        "Ingredient",
         "SaleDiscount",
         "BundleComponent",
         "Promotion",

@@ -38,6 +38,7 @@ describe("Cashier Shifts & Cash Drawer integration", () => {
     const { prisma } = dbHandle;
     await prisma.$executeRawUnsafe(`
       TRUNCATE TABLE
+        "Ingredient",
         "AuditLog",
         "Payment",
         "SaleDiscount",

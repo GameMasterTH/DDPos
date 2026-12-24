@@ -96,7 +96,8 @@
   }
 
   .featureGrid {
-    width: min(100%, 78vw);
+    width: min(100%, 86vw);
+    grid-auto-rows: 1fr;
     gap: clamp(0.5rem, 2.15dvh, 1.5rem) clamp(0.75rem, 1.45vw, 1.75rem);
   }
 }

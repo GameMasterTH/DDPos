@@ -43,6 +43,7 @@ describe("Suppliers & Stock Receiving integration", () => {
     const { prisma } = dbHandle;
     await prisma.$executeRawUnsafe(`
       TRUNCATE TABLE
+        "Ingredient",
         "AuditLog",
         "Payment",
         "SaleDiscount",
@@ -243,6 +244,9 @@ describe("Suppliers & Stock Receiving integration", () => {
       payload,
     );
     expect(replayed.id).toBe(draft.id);
+    await expect(createStockReceiptDraft(prisma, managerActor, {
+      ...payload, items: [{ productId: product.id, qty: 10, totalCostMinor: 90_001 }],
+    })).rejects.toMatchObject({ code: "CONFLICT" });
     expect(await prisma.stockReceipt.count()).toBe(1);
 
     // Duplicate receiptNo with a different requestId throws CONFLICT
@@ -457,6 +461,12 @@ describe("Suppliers & Stock Receiving integration", () => {
       active: false,
     });
 
+    // Filtering virtual rows after LIMIT would hide physical reorder candidates.
+    await prisma.product.createMany({
+      data: Array.from({ length: 101 }, (_, i) => ({
+        sku: "SET-" + i, name: "Bundle " + i, categoryId: cakeCategoryId, priceMinor: 5000, isBundle: true,
+      })),
+    });
     const reorderList = await listLowStockReorderProducts(prisma, managerActor);
     const ids = reorderList.map((p) => p.id);
 

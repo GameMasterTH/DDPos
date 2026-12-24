@@ -4,7 +4,7 @@ import { hashPassword } from "../../lib/server/password";
 import { createCliDb } from "../../prisma/cli-db";
 
 const TEST_DB_URL = process.env.TEST_DATABASE_URL;
-if (!TEST_DB_URL) {
+if (!TEST_DB_URL || new URL(TEST_DB_URL).pathname !== "/ddpos_test") {
   throw new Error("TEST_DATABASE_URL is required for E2E tests.");
 }
 
@@ -19,6 +19,7 @@ test.beforeEach(async () => {
   try {
     await handle.prisma.$executeRawUnsafe(`
       TRUNCATE TABLE
+        "Ingredient",
         "AuditLog",
         "Payment",
         "SaleDiscount",
@@ -275,6 +276,7 @@ test("POS category chips, Enter SKU lookup, low-stock guard, clear cart confirm,
         categoryMaster: { connectOrCreate: { where: { name: "Cake" }, create: { name: "Cake" } } },
         priceMinor: 15000,
         stockQty: 3,
+        inventoryMovements: { create: { delta: 3, reason: "OPENING_STOCK", actorId: posCashier.id } },
         active: true,
       },
     });
@@ -287,6 +289,7 @@ test("POS category chips, Enter SKU lookup, low-stock guard, clear cart confirm,
         categoryMaster: { connectOrCreate: { where: { name: "Brownies" }, create: { name: "Brownies" } } },
         priceMinor: 12000,
         stockQty: 5,
+        inventoryMovements: { create: { delta: 5, reason: "OPENING_STOCK", actorId: posCashier.id } },
         active: true,
       },
     });
@@ -298,6 +301,7 @@ test("POS category chips, Enter SKU lookup, low-stock guard, clear cart confirm,
         categoryMaster: { connectOrCreate: { where: { name: "Cake" }, create: { name: "Cake" } } },
         priceMinor: 9900,
         stockQty: 4,
+        inventoryMovements: { create: { delta: 4, reason: "OPENING_STOCK", actorId: posCashier.id } },
         active: false,
       },
     });
@@ -407,7 +411,7 @@ test("cashier shift lifecycle: open shift, cash in, POS sale, and close shift wi
 }) => {
   const setupHandle = createCliDb(TEST_DB_URL);
   try {
-    await setupHandle.prisma.user.create({
+    const shiftCashier = await setupHandle.prisma.user.create({
       data: {
         username: "e2e_shift_cashier",
         passwordHash: await hashPassword("CashierPass123!"),
@@ -423,6 +427,7 @@ test("cashier shift lifecycle: open shift, cash in, POS sale, and close shift wi
         categoryMaster: { connectOrCreate: { where: { name: "Cake" }, create: { name: "Cake" } } },
         priceMinor: 15000,
         stockQty: 5,
+        inventoryMovements: { create: { delta: 5, reason: "OPENING_STOCK", actorId: shiftCashier.id } },
         active: true,
       },
     });
@@ -461,6 +466,12 @@ test("cashier shift lifecycle: open shift, cash in, POS sale, and close shift wi
   await page.getByText("Shift Reconciliation Cake").click();
   await page.getByRole("button", { name: "ดูตะกร้า / ชำระเงิน" }).click();
   await page.getByRole("dialog", { name: "ตะกร้าสินค้า" }).getByRole("button", { name: "ชำระเงิน (Checkout)" }).click();
+  for (const viewport of [{ width: 820, height: 1180 }, { width: 1180, height: 820 }]) {
+    await page.setViewportSize(viewport);
+    await expect(page.getByLabel("รับเงินสด (บาท ฿)")).toBeInViewport();
+    await expect(page.getByRole("button", { name: /ยืนยันการชำระเงิน/ })).toBeInViewport();
+  }
+  await page.setViewportSize({ width: 390, height: 740 });
   await page.getByLabel("รับเงินสด (บาท ฿)").fill("150");
   await page.getByRole("button", { name: /ยืนยันการชำระเงิน/ }).click();
   const receipt = page.locator("#receipt");
@@ -510,6 +521,8 @@ test("cashier shift lifecycle: open shift, cash in, POS sale, and close shift wi
   await page.keyboard.press("Escape");
   await expect(voidButton).toBeFocused();
   await page.goto("/reports");
+  await expect(page.getByRole("table", { name: "เงินสดขายและคืนตามกะ" })).toContainText("฿150.00");
+  await page.getByText("รายละเอียดตามวันที่ขายเดิมและสถานะบิลปัจจุบัน", { exact: true }).click();
   await expect(page.getByRole("table", { name: "Top Products" })).toContainText("Shift Reconciliation Cake");
   await expect(page.getByRole("table", { name: "Daily Breakdown" })).toContainText("฿150.00");
 });
@@ -596,4 +609,82 @@ test("category table scroll, rename, deactivation and product edit retention", a
   expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(1);
   await page.getByRole("button", { name: "เพิ่มหมวดหมู่" }).click();
   await expect(page.getByRole("dialog").getByRole("button", { name: "สร้าง" })).toBeInViewport();
+});
+
+test.describe("tablet touch", () => {
+  test.use({ hasTouch: true, viewport: { width: 820, height: 1180 } });
+
+  test("a lost response after commit can be retried once and printed on A4", async ({ page, browserName }) => {
+    const db = createCliDb(TEST_DB_URL);
+    try {
+      const manager = await db.prisma.user.findUniqueOrThrow({ where: { username: "e2e_manager" } });
+      const product = await db.prisma.product.create({
+        data: {
+          name: "Tablet Cake", sku: "TAB-1", priceMinor: 12000, stockQty: 2,
+          categoryMaster: { create: { name: "Tablet" } },
+          inventoryMovements: { create: { actorId: manager.id, delta: 2, reason: "OPENING_STOCK" } },
+        },
+      });
+      await page.goto("/pos");
+      await page.getByLabel("Username").fill(manager.username);
+      await page.getByLabel("Password").fill("ManagerPass123!");
+      await page.getByRole("button", { name: "Sign In" }).tap();
+      await expect(page).toHaveURL("/");
+      await page.getByRole("link", { name: "POS", exact: true }).tap();
+      await expect(page).toHaveURL(/\/pos$/);
+      await page.getByRole("heading", { name: product.name }).tap();
+      await page.getByRole("button", { name: "ดูตะกร้า / ชำระเงิน" }).tap();
+      const cart = page.getByRole("dialog", { name: "ตะกร้าสินค้า" });
+      await cart.getByRole("button", { name: "ชำระเงิน (Checkout)" }).tap();
+      const cash = page.getByLabel("รับเงินสด (บาท ฿)");
+      await cash.tap();
+      await cash.pressSequentially("150");
+      await page.setViewportSize({ width: 1180, height: 820 });
+      const confirm = page.getByRole("button", { name: /ยืนยันการชำระเงิน/ });
+      await expect(confirm).toBeInViewport();
+      expect((await confirm.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+
+      // Forward the first payment to the real server, then lose only the response.
+      let release!: () => void;
+      const delayed = new Promise<void>((resolve) => { release = resolve; });
+      await page.route("**/pos", async (route) => {
+        const response = await route.fetch();
+        await delayed;
+        await response.dispose();
+        await route.abort("failed");
+      }, { times: 1 });
+      try {
+        await confirm.tap();
+        await expect(page.getByRole("button", { name: /กำลังชำระเงิน/ })).toBeDisabled();
+        await expect.poll(() => db.prisma.payment.count()).toBe(1);
+      } finally {
+        release();
+      }
+      await expect(page.getByText(/ลองใหม่โดยไม่คิดเงินซ้ำ/).first()).toBeVisible();
+      await expect(cash).toHaveValue("150");
+      await confirm.tap();
+      const receipt = page.locator("#receipt");
+      await expect(receipt).toHaveAttribute("data-paper-size", "A4");
+      await expect(receipt).toContainText("฿120.00");
+      await page.emulateMedia({ media: "print" });
+      await expect(receipt.locator(".receipt-item")).toBeVisible();
+      await expect(receipt.getByText("Print Receipt")).toBeHidden();
+      if (browserName === "chromium") {
+        const pdf = await page.pdf({ preferCSSPageSize: true });
+        const pages = pdf.toString("latin1").match(/\/Type\s*\/Page\b/g);
+        expect(pages).toHaveLength(1);
+        const size = pdf.toString("latin1").match(/\/MediaBox\s*\[0 0 ([\d.]+) ([\d.]+)\]/);
+        expect(Math.abs(Number(size?.[1]) - 595.28)).toBeLessThan(2);
+        expect(Math.abs(Number(size?.[2]) - 841.89)).toBeLessThan(2);
+      }
+      const { prisma } = db;
+      expect(await prisma.sale.count()).toBe(1);
+      expect(await prisma.payment.count()).toBe(1);
+      expect(await prisma.inventoryMovement.count({ where: { reason: "SALE" } })).toBe(1);
+      expect(await prisma.auditLog.count({ where: { action: "SALE_COMPLETED" } })).toBe(1);
+      expect((await prisma.product.findUniqueOrThrow({ where: { id: product.id } })).stockQty).toBe(1);
+    } finally {
+      await db.close();
+    }
+  });
 });

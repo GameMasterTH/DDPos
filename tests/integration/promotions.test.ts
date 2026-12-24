@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { hashPassword } from "@/lib/server/password";
 import type { AuthUser } from "@/lib/server/session";
 import { getBangkokDateString } from "@/lib/time";
-import { createProduct } from "@/modules/products/service";
+import { createProduct, listActiveProductsForPos, lookupActiveProductBySku } from "@/modules/products/service";
 import {
   createPromotion,
   setBundleComponents,
@@ -43,6 +43,7 @@ describe("Promotions (Buy-4-Get-1) & Virtual-SKU Bundles integration", () => {
     const { prisma } = dbHandle;
     await prisma.$executeRawUnsafe(`
       TRUNCATE TABLE
+        "Ingredient",
         "AuditLog",
         "Payment",
         "SaleDiscount",
@@ -356,6 +357,15 @@ describe("Promotions (Buy-4-Get-1) & Virtual-SKU Bundles integration", () => {
         { componentProductId: compB.id, qty: 1 },
       ],
     });
+
+    const listed = (await listActiveProductsForPos(prisma, managerActor)).find((p) => p.id === bundle.id);
+    const scanned = await lookupActiveProductBySku(prisma, managerActor, { sku: bundle.sku });
+    for (const result of [listed, scanned]) {
+      expect(result).toMatchObject({ stockQty: 5, stockParts: expect.arrayContaining([
+        { productId: compA.id, qty: 2, available: 10 },
+        { productId: compB.id, qty: 1, available: 10 },
+      ]) });
+    }
 
     // Sell 2 bundles => compA -4, compB -2, bundle stock unchanged (0)
     const receipt = await checkoutSale(prisma, cashierActor, {

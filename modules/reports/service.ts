@@ -11,6 +11,8 @@ import {
   type OutOfShiftRefundCsvRow,
   type SalesCsvRow,
 } from "./csv";
+import { readActivity, type Activity } from "./activity";
+import { buildActivityCsv } from "./csv";
 import { salesReportQuerySchema, type SalesReportQueryInput } from "./schema";
 
 export type { OutOfShiftRefundCsvRow, SalesCsvRow };
@@ -110,6 +112,7 @@ export interface SalesByShiftRow {
 }
 
 export interface SalesReportDTO {
+  activity: Activity;
   schemaVersion: string;
   fromDate: string;
   toDate: string;
@@ -351,6 +354,7 @@ export async function getSalesReport(
       const voidedCount = voidedAgg._count.id;
 
       return {
+        activity: await readActivity(tx, startUtc, endUtcExclusive),
         schemaVersion: CSV_SCHEMA_VERSION,
         fromDate,
         toDate,
@@ -696,4 +700,14 @@ export async function exportOutOfShiftRefundCsv(
     csv,
     rowCount: rows.length,
   };
+}
+
+export async function exportActivityCsv(prisma: PrismaClient, actor: AuthUser | null | undefined,
+  raw?: SalesReportQueryInput) {
+  assertPermission(actor, "reports:export");
+  const { fromDate, toDate, startUtc, endUtcExclusive } = parseReportQuery(raw);
+  const activity = await prisma.$transaction(tx => readActivity(tx, startUtc, endUtcExclusive),
+    { isolationLevel: "RepeatableRead" });
+  const { csv, rowCount } = buildActivityCsv(activity, fromDate, toDate, MAX_CSV_EXPORT_ROWS);
+  return { csv, rowCount, filename: `activity-${fromDate}-${toDate}.csv` };
 }

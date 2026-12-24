@@ -1,4 +1,5 @@
 import { listCategories } from "@/modules/categories/service";
+import { activationId } from "@/modules/costing/valuation";
 import ProductsClient from "@/components/products/ProductsClient";
 import { requireRole } from "@/lib/server/auth";
 import { db } from "@/lib/server/db";
@@ -47,6 +48,7 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
 
   return (
     <ProductsClient
+      valued={Boolean(await db.valuationActivation.findUnique({ where: { id: activationId }, select: { id: true } }))}
       categories={categories}
       initialData={data}
       initialSearch={search}

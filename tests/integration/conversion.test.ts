@@ -39,6 +39,7 @@ describe("Product Units, Variants & Inventory Conversion integration", () => {
     const { prisma } = dbHandle;
     await prisma.$executeRawUnsafe(`
       TRUNCATE TABLE
+        "Ingredient",
         "AuditLog",
         "Payment",
         "SaleDiscount",
@@ -350,6 +351,11 @@ describe("Product Units, Variants & Inventory Conversion integration", () => {
       where: { requestId: "insufficient-conv-req-001" },
     });
     expect(failedConversion).toBeNull();
+    const last = { requestId: "idem-conv-last-unit", ruleId: rule.id, sourceQty: 1, reason: "Last cake" };
+    const results = await Promise.all([executeStockConversion(prisma, managerActor, last),
+      executeStockConversion(prisma, managerActor, last)]);
+    expect(results[0].id).toBe(results[1].id);
+    expect(await prisma.product.findUniqueOrThrow({ where: { id: wholeCake.id } })).toMatchObject({ stockQty: 0 });
   });
 
   it("blocks conversion on deactivated rule and preserves historical unit snapshots after renaming Product.unitName", async () => {

@@ -2,9 +2,14 @@ import type { PrismaClient } from "@/generated/prisma/client";
 import { assertPermission } from "@/lib/server/authorization";
 import { AppError } from "@/lib/server/errors";
 import type { AuthUser } from "@/lib/server/session";
+import { depositValue } from "@/modules/costing/valuation";
+import { lockPhysicalProducts } from "@/modules/inventory/locks";
+import { activePhysicalStock } from "@/modules/inventory/stock-read";
 import {
   createStockReceiptDraftSchema,
   createSupplierSchema,
+  MAX_STOCK_RECEIPT_LINE_TOTAL_MINOR,
+  MAX_STOCK_RECEIPT_QTY,
   setSupplierActiveSchema,
   stockReceiptIdSchema,
   type CreateStockReceiptDraftInput,
@@ -23,6 +28,8 @@ export interface SupplierDTO {
   updatedAt: string;
 }
 
+type ReceiptLineCost = { qty: number; unitCostMinor: number | null; totalCostMinor: bigint | null };
+
 export interface StockReceiptItemDTO {
   id: string;
   productId: string;
@@ -30,6 +37,7 @@ export interface StockReceiptItemDTO {
   nameSnapshot: string;
   qty: number;
   unitCostMinor: number | null;
+  totalCostMinor: number | null;
 }
 
 export interface StockReceiptDTO {
@@ -54,6 +62,8 @@ export interface LowStockProductDTO {
   name: string;
   category: string;
   stockQty: number;
+  reservedQty: number;
+  availableQty: number;
   priceMinor: number;
   unitName: string;
   lowStockThreshold: number;
@@ -79,6 +89,7 @@ const STOCK_RECEIPT_INCLUDE = {
       nameSnapshot: true,
       qty: true,
       unitCostMinor: true,
+      totalCostMinor: true,
     },
     orderBy: { productId: "asc" },
   },
@@ -139,6 +150,11 @@ function mapSupplier(row: {
   };
 }
 
+function lineCost({ qty, unitCostMinor, totalCostMinor }: ReceiptLineCost): bigint | null {
+  if (totalCostMinor !== null) return totalCostMinor;
+  return unitCostMinor === null ? null : BigInt(unitCostMinor) * BigInt(qty);
+}
+
 function mapStockReceipt(row: {
   id: string;
   receiptNo: string;
@@ -152,7 +168,7 @@ function mapStockReceipt(row: {
   postedAt: Date | null;
   cancelledAt: Date | null;
   createdAt: Date;
-  items: StockReceiptItemDTO[];
+  items: (Omit<StockReceiptItemDTO, "totalCostMinor"> & ReceiptLineCost)[];
 }): StockReceiptDTO {
   return {
     id: row.id,
@@ -174,6 +190,7 @@ function mapStockReceipt(row: {
       nameSnapshot: item.nameSnapshot,
       qty: item.qty,
       unitCostMinor: item.unitCostMinor,
+      totalCostMinor: item.totalCostMinor === null ? null : Number(item.totalCostMinor),
     })),
   };
 }
@@ -311,46 +328,59 @@ export async function createStockReceiptDraft(
         include: STOCK_RECEIPT_INCLUDE,
       });
 
-      if (existingByRequest) {
-        if (existingByRequest.receiptNo !== input.receiptNo) {
-          throw new AppError(
-            "CONFLICT",
-            "Request ID was already used for a different receipt number.",
-          );
-        }
-        return existingByRequest;
-      }
-
-      const mergedByProduct = new Map<
-        string,
-        { productId: string; qty: number; unitCostMinor: number | null }
-      >();
+      const mergedByProduct = new Map<string, { productId: string } & ReceiptLineCost>();
 
       for (const item of input.items) {
-        const normalizedCost = item.unitCostMinor ?? null;
+        const line = {
+          productId: item.productId,
+          qty: item.qty,
+          unitCostMinor: item.unitCostMinor ?? null,
+          totalCostMinor: item.totalCostMinor == null ? null : BigInt(item.totalCostMinor),
+        };
         const prev = mergedByProduct.get(item.productId);
-        if (prev) {
-          if (prev.unitCostMinor !== normalizedCost) {
-            throw new AppError(
-              "VALIDATION_ERROR",
-              "Duplicate product lines must have matching unit costs.",
-            );
-          }
-          const nextQty = prev.qty + item.qty;
-          if (!Number.isSafeInteger(nextQty) || nextQty > 1_000_000) {
-            throw new AppError(
-              "VALIDATION_ERROR",
-              "Combined quantity exceeds supported limit.",
-            );
-          }
-          prev.qty = nextQty;
-        } else {
-          mergedByProduct.set(item.productId, {
-            productId: item.productId,
-            qty: item.qty,
-            unitCostMinor: normalizedCost,
-          });
+        if (prev === undefined) {
+          mergedByProduct.set(item.productId, line);
+          continue;
         }
+
+        const nextQty = prev.qty + line.qty;
+        if (nextQty > MAX_STOCK_RECEIPT_QTY) {
+          throw new AppError("VALIDATION_ERROR", "Combined quantity exceeds supported limit.");
+        }
+
+        if (prev.totalCostMinor !== null || line.totalCostMinor !== null || prev.unitCostMinor !== line.unitCostMinor) {
+          const prevCost = lineCost(prev);
+          const nextCost = lineCost(line);
+          if (prevCost === null || nextCost === null) {
+            throw new AppError(
+              "VALIDATION_ERROR",
+              "Duplicate product lines cannot mix known and unknown costs.",
+            );
+          }
+          const combinedCost = prevCost + nextCost;
+          if (combinedCost > BigInt(MAX_STOCK_RECEIPT_LINE_TOTAL_MINOR)) {
+            throw new AppError("VALIDATION_ERROR", "Combined total cost exceeds supported limit.");
+          }
+          prev.totalCostMinor = combinedCost;
+          prev.unitCostMinor = null;
+        }
+        prev.qty = nextQty;
+      }
+
+      if (existingByRequest) {
+        const matches = existingByRequest.receiptNo === input.receiptNo &&
+          existingByRequest.createdById === actor.id &&
+          existingByRequest.supplierId === (input.supplierId ?? null) &&
+          existingByRequest.note === input.note &&
+          existingByRequest.items.length === mergedByProduct.size &&
+          existingByRequest.items.every(saved => {
+            const line = mergedByProduct.get(saved.productId);
+            return line && line.qty === saved.qty && lineCost(line) === lineCost(saved);
+          });
+        if (!matches) {
+          throw new AppError("CONFLICT", "Request ID already used for a different receipt.");
+        }
+        return existingByRequest;
       }
 
       let supplierId: string | null = null;
@@ -412,6 +442,7 @@ export async function createStockReceiptDraft(
                 nameSnapshot: product.name,
                 qty: item.qty,
                 unitCostMinor: item.unitCostMinor,
+                totalCostMinor: item.totalCostMinor,
               };
             }),
           },
@@ -489,11 +520,9 @@ export async function postStockReceipt(
       );
     }
 
-    const sortedItems = [...receipt.items].sort((a, b) =>
-      a.productId.localeCompare(b.productId),
-    );
-
-    for (const item of sortedItems) {
+    await lockPhysicalProducts(tx, receipt.items.map((item) => item.productId));
+    for (const item of receipt.items) {
+      const valueDeltaMinor = await depositValue(tx, item.productId, lineCost(item));
       await tx.product.update({
         where: { id: item.productId },
         data: { stockQty: { increment: item.qty } },
@@ -502,7 +531,9 @@ export async function postStockReceipt(
       await tx.inventoryMovement.create({
         data: {
           productId: item.productId,
+          createdAt: new Date(),
           delta: item.qty,
+          valueDeltaMinor,
           reason: `STOCK_RECEIPT: ${receipt.receiptNo}`,
           actorId: actor.id,
         },
@@ -618,25 +649,13 @@ export async function listLowStockReorderProducts(
 ): Promise<LowStockProductDTO[]> {
   assertPermission(actor, "receiving:manage");
 
-  const products = await prisma.product.findMany({
-    where: {
-      active: true,
-      stockQty: { lte: thresholdOverride ?? prisma.product.fields.lowStockThreshold },
-    },
-    select: {
-      id: true,
-      sku: true,
-      name: true,
-      categoryMaster: { select: { name: true } },
-      stockQty: true,
-      priceMinor: true,
-      unitName: true,
-      lowStockThreshold: true,
-    },
-    orderBy: [{ stockQty: "asc" }, { name: "asc" }],
-    take: 100,
-  });
-  return products.map(({ categoryMaster, ...product }) => ({
-    ...product, category: categoryMaster.name,
-  }));
+  return prisma.$queryRaw<LowStockProductDTO[]>`
+    ${activePhysicalStock}
+    SELECT id, sku, name, category, "stockQty", "reservedQty", "availableQty",
+           "priceMinor", "unitName", "lowStockThreshold"
+    FROM physical_stock
+    WHERE "availableQty" <= COALESCE(${thresholdOverride ?? null}, "lowStockThreshold")
+    ORDER BY "availableQty", name, id
+    LIMIT 100
+  `;
 }

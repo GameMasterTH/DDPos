@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { hashPassword } from "@/lib/server/password";
 import type { AuthUser } from "@/lib/server/session";
 import { createProduct, updateProduct } from "@/modules/products/service";
-import { checkoutSale } from "@/modules/sales/service";
+import { checkoutSale, checkoutSaleInTransaction } from "@/modules/sales/service";
 import { createCliDb, type CliDbHandle } from "../../prisma/cli-db";
 import { createCategoryFixture } from "./fixtures";
 
@@ -31,6 +31,7 @@ describe("Atomic POS Checkout & Immutable Receipt integration", () => {
     const { prisma } = dbHandle;
     await prisma.$executeRawUnsafe(`
       TRUNCATE TABLE
+        "Ingredient",
         "AuditLog",
         "Payment",
         "SaleDiscount",
@@ -98,6 +99,34 @@ describe("Atomic POS Checkout & Immutable Receipt integration", () => {
         openingCashMinor: 100000,
       },
     });
+  });
+
+  it("rolls back the entire checkout if the enclosing operation fails after payment", async () => {
+    const { prisma } = dbHandle;
+    const product = await createProduct(prisma, managerActor, {
+      sku: "TX-1", name: "Cake", categoryId: cakeCategoryId, priceMinor: 100, openingStock: 2,
+    });
+    const input = {
+      requestId: "enclosing-operation",
+      items: [{ productId: product.id, qty: 1, expectedPriceMinor: 100 }],
+      cashReceivedMinor: 150,
+    };
+    const auditBefore = await prisma.auditLog.count();
+    await expect(prisma.$transaction(async (tx) => {
+      const receipt = await checkoutSaleInTransaction(tx, cashierActor, input);
+      expect(await tx.payment.count({ where: { saleId: receipt.saleId } })).toBe(1);
+      expect((await tx.product.findUniqueOrThrow({ where: { id: product.id } })).stockQty).toBe(1);
+      throw new Error("outer write failed");
+    })).rejects.toThrow("outer write failed");
+    expect(await prisma.sale.count()).toBe(0);
+    expect(await prisma.payment.count()).toBe(0);
+    expect(await prisma.saleItem.count()).toBe(0);
+    expect(await prisma.auditLog.count()).toBe(auditBefore);
+    expect(await prisma.inventoryMovement.count({ where: { productId: product.id } })).toBe(1);
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: product.id } })).stockQty).toBe(2);
+    const committed = await prisma.$transaction((tx) => checkoutSaleInTransaction(tx, cashierActor, input));
+    expect((await checkoutSale(prisma, cashierActor, input)).saleId).toBe(committed.saleId);
+    expect(await prisma.payment.count()).toBe(1);
   });
 
   it("commits sale, items, payment, stock decrements, movements, and immutable receipt atomically", async () => {

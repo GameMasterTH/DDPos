@@ -35,7 +35,7 @@ export function minorToBahtInput(minorUnits: number): string {
  * Parses a decimal baht string (e.g. "165", "165.5", "165.50") into integer satang
  * using exact string splitting (never float multiplication).
  */
-export function parseBahtToMinor(input: string): number | null {
+export function parseBahtToMinor(input: string, maxMinor = MAX_SAFE_MINOR_INT32): number | null {
   const trimmed = input.trim().replaceAll(",", "");
   if (!/^\d+(?:\.\d{1,2})?$/.test(trimmed)) {
     return null;
@@ -50,7 +50,7 @@ export function parseBahtToMinor(input: string): number | null {
   }
 
   const totalMinor = baht * 100 + satang;
-  if (!Number.isSafeInteger(totalMinor) || totalMinor > MAX_SAFE_MINOR_INT32) {
+  if (!Number.isSafeInteger(totalMinor) || totalMinor > maxMinor) {
     return null;
   }
 

@@ -5,6 +5,13 @@ import { createCliDb } from "../../prisma/cli-db";
 
 const cashierRoutes = ["/pos", "/shifts", "/transactions"];
 const managerRoutes = ["/receiving", "/products", "/dashboard", "/reports", "/promotions", "/settings"];
+const bakeryRoutes = ["/ingredients", "/recipes"];
+const bakery = process.env.BAKERY_INGREDIENTS_ENABLED === "true";
+if (bakery) managerRoutes.push(...bakeryRoutes);
+const production = bakery && process.env.BAKERY_PRODUCTION_ENABLED === "true";
+if (production) managerRoutes.push("/production");
+const ordersEnabled = process.env.BAKERY_ORDERS_ENABLED === "true";
+if (ordersEnabled) cashierRoutes.push("/orders");
 const navigationName = "เมนูนำทางหลัก";
 
 async function signIn(page: Page, role: "MANAGER" | "CASHIER") {
@@ -68,7 +75,12 @@ test("manager can open every feature from Home and switch core routes from the b
   await home.click();
   await expect(page).toHaveURL("/");
   await expect(main.getByRole("heading", { name: "เมนูหลัก" })).toBeVisible();
-  await expect(main.getByRole("link")).toHaveCount(9);
+  await expect(main.getByRole("link")).toHaveCount(cashierRoutes.length + managerRoutes.length);
+  if (!production) expect((await page.request.get("/production")).status()).toBe(404);
+  if (!ordersEnabled) expect((await page.request.get("/orders")).status()).toBe(404);
+  if (!bakery) {
+    for (const route of bakeryRoutes) expect((await page.request.get(route)).status()).toBe(404);
+  }
   const primaryCards = main.getByRole("region", { name: "เมนูใช้งานหลัก" });
   const secondaryCards = main.getByRole("region", { name: "เมนูรอง" });
   await expect(primaryCards.getByRole("link", { name: /ขายสินค้าหน้าร้าน/ })).toHaveAttribute("href", "/pos");
@@ -130,6 +142,8 @@ test("manager can open every feature from Home and switch core routes from the b
     { width: 320, height: 600 },
     { width: 568, height: 360 },
     { width: 768, height: 900 },
+    { width: 820, height: 1180 },
+    { width: 1180, height: 820 },
     { width: 1024, height: 480 },
     { width: 1280, height: 720 },
     { width: 1366, height: 768 },
@@ -194,7 +208,7 @@ test("manager can open every feature from Home and switch core routes from the b
             const first = secondary[0].getBoundingClientRect();
             return Math.abs(width - first.width) < 1 && Math.abs(height - first.height) < 1;
           }),
-          columnsAligned: secondary.slice(4).every((link, index) =>
+          columnsAligned: secondary.slice(rows.values().next().value).every((link, index) =>
             Math.abs(link.getBoundingClientRect().left - secondary[index].getBoundingClientRect().left) < 1,
           ),
           lastLinkBottom: Math.max(...secondary.map((link) => link.getBoundingClientRect().bottom)),
@@ -204,7 +218,9 @@ test("manager can open every feature from Home and switch core routes from the b
       expect(desktopLayout.documentOverflow).toBeLessThanOrEqual(1);
       expect(desktopLayout.horizontalOverflow).toBeLessThanOrEqual(1);
       expect(desktopLayout.primaryRows).toBe(1);
-      expect(desktopLayout.rows).toEqual([4, 3]);
+      const secondaryCount = cashierRoutes.length + managerRoutes.length - 2;
+      const columns = secondaryCount > 10 ? 6 : secondaryCount > 8 ? 5 : 4;
+      expect(desktopLayout.rows).toEqual([columns, secondaryCount - columns]);
       expect(desktopLayout.consistentCards).toBe(true);
       expect(desktopLayout.columnsAligned).toBe(true);
       expect(desktopLayout.lastLinkBottom).toBeLessThanOrEqual(curveBox!.y + 1);
@@ -277,7 +293,7 @@ test("cashier navigation respects permissions and leaves room for the mobile car
 
   await nav.getByRole("link", { name: "หน้าหลัก" }).press("Enter");
   const hubLinks = page.getByRole("main").getByRole("link");
-  await expect(hubLinks).toHaveCount(3);
+  await expect(hubLinks).toHaveCount(cashierRoutes.length);
   await expect(nav.getByRole("link")).toHaveCount(3);
   for (const route of cashierRoutes) {
     await expect(page.getByRole("main").locator(`a[href="${route}"]`)).toBeVisible();
@@ -296,6 +312,54 @@ test("cashier navigation respects permissions and leaves room for the mobile car
   await expect(page).toHaveURL("/login");
   await page.goto("/");
   await expect(page).toHaveURL("/login");
+});
+
+test("cashier drafts a pickup and manager cancels it without inventory or sale writes", async ({ page }) => {
+  test.skip(!ordersEnabled, "Requires BAKERY_ORDERS_ENABLED=true.");
+  const testDbUrl = process.env.TEST_DATABASE_URL;
+  if (!testDbUrl || new URL(testDbUrl).pathname !== "/ddpos_test") throw new Error("Requires isolated ddpos_test.");
+  await page.setViewportSize({ width: 820, height: 1180 });
+  const { prisma, close } = createCliDb(testDbUrl);
+  try {
+    await signIn(page, "CASHIER");
+    const sku = `ORDER-${randomUUID().slice(0, 8)}`;
+    const product = await prisma.product.create({
+      data: { sku, name: "เค้กสำหรับทดสอบ", priceMinor: 1200, categoryMaster: { create: { name: sku } } },
+    });
+    const before = await prisma.sale.count();
+    await page.getByRole("main").getByRole("link", { name: "คำสั่งซื้อ", exact: true }).click();
+    await expect(page).toHaveURL("/orders");
+    await page.getByLabel("ชื่อสินค้าหรือ SKU").fill(sku);
+    await page.getByRole("button", { name: "ค้นหาสินค้า", exact: true }).click();
+    await page.getByRole("button", { name: `เพิ่ม ${sku}` }).click();
+    await page.getByLabel(`จำนวน ${sku}`).fill("3");
+    const pickupDay = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+    await page.getByLabel("เวลานัดรับ (กรุงเทพฯ)").fill(`${pickupDay}T15:00`);
+    await page.getByRole("button", { name: "บันทึกฉบับร่าง", exact: true }).click();
+    await expect(page.getByRole("status").filter({ hasText: "บันทึกฉบับร่างแล้ว" })).toBeVisible();
+
+    const order = await prisma.order.findFirstOrThrow({ where: { items: { some: { productId: product.id } } } });
+    const detail = page.getByRole("region", { name: "รายละเอียดคำสั่งซื้อ" });
+    await expect(detail.getByRole("heading", { name: order.orderNo })).toBeVisible();
+    expect(order).toMatchObject({ status: "PENDING", saleId: null, pickupAt: new Date(`${pickupDay}T08:00:00Z`) });
+    await expect(detail.getByRole("button", { name: "ยกเลิกฉบับร่าง" })).toHaveCount(0);
+    await page.getByLabel("บัญชีผู้ใช้").click();
+    await page.getByRole("button", { name: "ออกจากระบบ" }).click();
+    await expect(page).toHaveURL("/login");
+
+    await signIn(page, "MANAGER");
+    await page.goto(`/orders?order=${order.id}`);
+    await detail.getByRole("button", { name: "ยกเลิกฉบับร่าง" }).click();
+    const dialog = page.getByRole("dialog", { name: "ยกเลิกฉบับร่าง" });
+    await dialog.getByRole("button", { name: "ยืนยันยกเลิก" }).click();
+    await expect(detail.getByText("ยกเลิกแล้ว", { exact: true })).toBeVisible();
+    expect(await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({ status: "CANCELLED", saleId: null });
+    expect(await prisma.stockReservation.count({ where: { orderId: order.id } })).toBe(0);
+    expect(await prisma.inventoryMovement.count({ where: { productId: product.id } })).toBe(0);
+    expect(await prisma.sale.count()).toBe(before);
+  } finally {
+    await close();
+  }
 });
 
 test("top bar searches real data, saves branch context and persists scoped notification reads", async ({ page }) => {
@@ -317,7 +381,10 @@ test("top bar searches real data, saves branch context and persists scoped notif
     const manager = await signIn(page, "MANAGER");
     const category = await prisma.category.create({ data: { name: `Header ${suffix}` } });
     for (const [productSku, active] of [[sku, true], [hiddenSku, false]] as const) {
-      await prisma.product.create({ data: { sku: productSku, name: productSku, categoryId: category.id, active, priceMinor: 7500, stockQty: 5 } });
+      await prisma.product.create({ data: {
+        sku: productSku, name: productSku, categoryId: category.id, active, priceMinor: 7500, stockQty: 5,
+        inventoryMovements: { create: { delta: 5, reason: "OPENING_STOCK", actorId: manager.id } },
+      } });
     }
     await prisma.sale.create({ data: {
       invoiceNo: managerInvoice, requestId: suffix, requestFingerprint: suffix, cashierId: manager.id,
@@ -410,5 +477,67 @@ test("top bar searches real data, saves branch context and persists scoped notif
     } finally {
       await close();
     }
+  }
+});
+
+test("manager posts a measured opening lot and publishes a scaled recipe", async ({ page }) => {
+  test.skip(!bakery, "Run with BAKERY_INGREDIENTS_ENABLED=true in the isolated test environment.");
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await signIn(page, "MANAGER");
+  const db = createCliDb(process.env.TEST_DATABASE_URL!);
+  const code = "F-" + randomUUID().slice(0, 8);
+  try {
+    const product = await db.prisma.product.create({
+      data: { sku: code, name: code, priceMinor: 1200, categoryMaster: { create: { name: code } } },
+    });
+    await page.goto("/ingredients");
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const dialog = page.getByRole("dialog");
+    await button("เพิ่มวัตถุดิบ").click();
+    await dialog.getByLabel("รหัสวัตถุดิบ").fill(code);
+    await dialog.getByLabel("ชื่อวัตถุดิบ").fill("แป้งทดสอบ");
+    await dialog.getByLabel("หน่วยพื้นฐาน").selectOption("G");
+    await button("บันทึกวัตถุดิบ").click();
+    await expect(dialog).toBeHidden();
+    await page.getByLabel("ค้นหาวัตถุดิบ").fill(code);
+    await expect(button("ตรวจล็อตและยอด")).toHaveCount(1);
+    const ingredient = await db.prisma.ingredient.findUniqueOrThrow({ where: { code } });
+    await button("สร้างเอกสารรับวัตถุดิบ").click();
+    await dialog.getByLabel("ประเภทเอกสาร").selectOption("opening");
+    await dialog.getByRole("combobox", { name: "วัตถุดิบ" }).selectOption(ingredient.id);
+    await dialog.getByLabel(/^จำนวน/).fill("180.125");
+    await dialog.getByLabel(/ต้นทุนรวมรายการ/).fill("12.34");
+    await dialog.getByLabel(/ล็อตผู้จำหน่าย/).fill(code);
+    await dialog.getByLabel(/วันหมดอายุ/).fill("2030-03-01");
+    await button("บันทึกฉบับร่าง").click();
+    await expect(dialog).toBeHidden();
+    const document = page.locator("li").filter({ hasText: code });
+    await document.getByRole("button", { name: "รับเข้าสต็อก" }).click();
+    await button("ยืนยันรับเข้า").click();
+    await expect(dialog).toBeHidden();
+    await button("ตรวจล็อตและยอด").click();
+    await expect(dialog).toContainText("ยอดคงเหลือ ล็อต และรายการเคลื่อนไหวตรงกัน");
+    await expect(dialog).toContainText("180.125");
+    await expect(dialog).toContainText("12.34");
+    await expect(dialog).toContainText("2030-03-01");
+    await page.goto("/recipes?product=" + product.id);
+    await button("สร้างสูตร").click();
+    await page.getByLabel(/จำนวนผลผลิตต่อสูตร/).fill("30");
+    await page.getByRole("combobox", { name: "วัตถุดิบ 1" }).selectOption(ingredient.id);
+    await page.getByLabel(/^ปริมาณ 1/).fill("180.125");
+    await button("เผยแพร่เวอร์ชัน 1").click();
+    await page.getByLabel(/จำนวนผลผลิตที่ต้องการ/).fill("60");
+    await expect(page.getByRole("cell", { name: "360.25" })).toBeVisible();
+    const versions = page.getByRole("combobox", { name: "เวอร์ชันสูตร" });
+    const original = await versions.inputValue();
+    await button("สร้างเวอร์ชันใหม่").click();
+    await page.getByLabel(/^ปริมาณ 1/).fill("195");
+    await button("เผยแพร่เวอร์ชัน 2").click();
+    await expect(versions.getByRole("option")).toHaveCount(2);
+    await versions.selectOption(original);
+    await expect(page.getByRole("row").filter({ hasText: code })).toContainText("180.125");
+    expect(await db.prisma.ingredientMovement.count({ where: { ingredientId: ingredient.id } })).toBe(1);
+  } finally {
+    await db.close();
   }
 });
